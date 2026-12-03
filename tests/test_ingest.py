@@ -16,7 +16,8 @@ from logger_sim.device import Logger
 
 @pytest.fixture
 def client(conn):
-    return TestClient(app)
+    from evidence_kit import as_user
+    return as_user(TestClient(app), "usr_admin")      # device + verify APIs are admin-only
 
 
 @pytest.fixture
@@ -315,24 +316,60 @@ def test_evidence_api_and_page(client, conn, ready):
     assert client.get("/api/shipments/shp_nope/evidence").status_code == 404
 
 
-def test_logger_cli_register_and_upload(tmp_path, monkeypatch, client, conn):
-    """The CLI talks to a live server; here we check it builds the right requests."""
+def test_logger_cli_register_signs_in_as_admin(tmp_path, monkeypatch, client, conn):
+    """The CLI signs in as the admin, then posts only the PUBLIC key."""
     from logger_sim import logger as cli
     sent = []
 
-    def fake_post(url, payload, password=None):
-        sent.append((url, payload, password))
-        return 0
-    monkeypatch.setattr(cli, "_post", fake_post)
+    class FakeOpener:
+        def open(self, req, timeout=None):
+            sent.append((req.full_url, json.loads(req.data)))
+
+            class R:
+                def read(self):
+                    return b'{"created": true}'
+                def __enter__(self):
+                    return self
+                def __exit__(self, *a):
+                    return False
+            return R()
+    seen = {}
+
+    def fake_session(base, hdr, email, pw):
+        seen.update(base=base, email=email, pw=pw, gate="Authorization" in hdr)
+        return FakeOpener()
+    monkeypatch.setattr(cli, "_admin_session", fake_session)
     monkeypatch.setenv("LOGGER_HOME", str(tmp_path))
     assert cli.main(["init", "--device", "lg-0100"]) == 0
-    assert cli.main(["register", "--device", "lg-0100", "--url", "http://x/",
-                     "--password", "pw"]) == 0
-    url, payload, pw = sent[-1]
-    assert url == "http://x/devices" and pw == "pw"
-    assert "PRIVATE" not in payload["public_key_pem"]
+    assert cli.main(["register", "--device", "lg-0100", "--url", "http://x/", "--password", "pw",
+                     "--admin-password", "apw"]) == 0
+    assert seen == {"base": "http://x", "email": "admin@demo.coldproof.test", "pw": "apw",
+                    "gate": True}
+    url, payload = sent[-1]
+    assert url == "http://x/devices" and "PRIVATE" not in payload["public_key_pem"]
     assert os.path.exists(tmp_path / "keys" / "lg-0100.key.pem")
+    monkeypatch.setattr(cli, "_admin_session", lambda *a: None)       # sign-in failed
+    assert cli.main(["register", "--device", "lg-0100", "--url", "http://x/"]) == 1
 
+
+def test_admin_apis_need_the_right_signed_in_user(conn, lg):
+    from evidence_kit import as_user
+    anon = TestClient(app)
+    body = {"device_id": "lg-0007", "public_key_pem": lg.public_key()}
+    assert anon.post("/devices", json=body).status_code == 401
+    assert as_user(TestClient(app), "usr_exporter").post("/devices", json=body).status_code == 403
+    admin = as_user(TestClient(app), "usr_admin")
+    assert admin.post("/devices", json=body).status_code == 201
+    imp = as_user(TestClient(app), "usr_importer")
+    assert imp.post("/shipments/shp_demo/devices", json={"device_id": "lg-0007"}).status_code \
+        == 403                                        # only the exporter pairs
+    assert imp.post("/devices/lg-0007/revoke", json={"reason": "x"}).status_code == 403
+    assert imp.post("/shipments/shp_demo/verify").status_code == 403
+    assert imp.post("/shipments/shp_demo/rules").status_code == 403
+    exp = as_user(TestClient(app), "usr_exporter")
+    assert exp.post("/shipments/shp_demo/devices", json={"device_id": "lg-0007"}).status_code \
+        == 201
+    assert anon.get("/admin/audit/verify").status_code == 401
 
 def test_repeated_rejection_recorded_once(client, conn, ready):
     envs = gen(ready, "tampered")

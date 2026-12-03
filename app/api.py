@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app import db
+from app import auth, db
 from app.billing import money_path, stripe_client
 from app.webhooks import stripe_hooks
 from app.ingest import readings as ingest_mod
@@ -59,11 +59,11 @@ class IngestIn(BaseModel):
 
 
 @router.post("/devices", status_code=201)
-def register_device(body: DeviceIn, conn=Depends(get_conn)):
-    # TODO(step 7): admin only.
+def register_device(body: DeviceIn, user=Depends(auth.require_party("admin")),
+                    conn=Depends(get_conn)):
     try:
         row, created = ingest_mod.register_device(conn, body.device_id, body.public_key_pem,
-                                                  actor="user:usr_admin")
+                                                  actor=f"user:{user['id']}")
     except ingest_mod.IngestError as e:
         return _err(e)
     conn.commit()
@@ -72,9 +72,10 @@ def register_device(body: DeviceIn, conn=Depends(get_conn)):
 
 
 @router.post("/devices/{device_id}/revoke")
-def revoke_device(device_id: str, body: RevokeIn, conn=Depends(get_conn)):
+def revoke_device(device_id: str, body: RevokeIn, user=Depends(auth.require_party("admin")),
+                  conn=Depends(get_conn)):
     try:
-        row = ingest_mod.revoke_device(conn, device_id, "user:usr_admin", body.reason)
+        row = ingest_mod.revoke_device(conn, device_id, f"user:{user['id']}", body.reason)
     except ingest_mod.IngestError as e:
         return _err(e)
     conn.commit()
@@ -82,11 +83,19 @@ def revoke_device(device_id: str, body: RevokeIn, conn=Depends(get_conn)):
 
 
 @router.post("/shipments/{shipment_id}/devices", status_code=201)
-def pair_device(shipment_id: str, body: PairIn, conn=Depends(get_conn)):
-    # TODO(step 7): the shipment's exporter only.
+def pair_device(shipment_id: str, body: PairIn, user=Depends(auth.require_user),
+                conn=Depends(get_conn)):
+    # Only this shipment's exporter (or an admin) may pair a logger: otherwise anyone could pair
+    # their own key and sign scan codes with it (G2).
+    s = conn.execute("SELECT exporter_id FROM shipments WHERE id = %s", (shipment_id,)).fetchone()
+    if s is None:
+        raise HTTPException(404, "shipment not found")
+    if user["party"] != "admin" and not (user["party"] == "exporter"
+                                         and user["org_id"] == s["exporter_id"]):
+        raise HTTPException(403, "only the shipment's exporter can pair a logger")
     try:
         row = ingest_mod.pair_device(conn, shipment_id, body.device_id, body.position,
-                                     actor="user:usr_exporter")
+                                     actor=f"user:{user['id']}")
     except ingest_mod.IngestError as e:
         return _err(e)
     conn.commit()
@@ -106,11 +115,11 @@ def ingest_readings(body: IngestIn, conn=Depends(get_conn)):
 
 
 @router.post("/shipments/{shipment_id}/verify")
-def verify_shipment(shipment_id: str, conn=Depends(get_conn)):
-    # TODO(step 7): job / admin only.
-    """Verifier -> rules (HANDOFF 14). Rules run only after a final pass."""
+def verify_shipment(shipment_id: str, user=Depends(auth.require_party("admin")),
+                    conn=Depends(get_conn)):
+    """Verifier -> rules (HANDOFF 14). Rules run only after a final pass. Admin / job only."""
     try:
-        report, vid = verifier.run(conn, shipment_id, actor="job:verifier")
+        report, vid = verifier.run(conn, shipment_id, actor=f"user:{user['id']}")
     except verifier.NotFound:
         raise HTTPException(404, "shipment not found") from None
     conn.commit()
@@ -134,8 +143,9 @@ def _apply_rules(conn, shipment_id: str) -> dict[str, Any]:
 
 
 @router.post("/shipments/{shipment_id}/rules")
-def apply_rules(shipment_id: str, conn=Depends(get_conn)):
-    # TODO(step 7): job / admin only. Normally called by /verify after a pass.
+def apply_rules(shipment_id: str, user=Depends(auth.require_party("admin")),
+                conn=Depends(get_conn)):
+    # Normally called by /verify after a pass.
     try:
         r = _apply_rules(conn, shipment_id)
     except verifier.NotFound:
@@ -176,8 +186,7 @@ def evidence(shipment_id: str, conn=Depends(get_conn)) -> dict:
 
 
 # --- money path (step 6) ---------------------------------------------------------------------
-# Actors are fixed demo users until role sign-in (step 7): exporter freezes terms and quotes,
-# importer accepts and pays.
+# The signed-in user acts; money_path checks they are this shipment's exporter / importer.
 
 def exporter_client(conn, shipment_id: str):
     """Stripe client for the shipment's exporter (patched in tests; never a live key)."""
@@ -205,39 +214,41 @@ class AcceptIn(BaseModel):
 
 
 @router.post("/shipments/{shipment_id}/terms")
-def freeze_terms(shipment_id: str, body: dict[str, Any], conn=Depends(get_conn)):
+def freeze_terms(shipment_id: str, body: dict[str, Any], user=Depends(auth.require_user),
+                 conn=Depends(get_conn)):
     def go():
-        r = money_path.freeze_terms(conn, shipment_id, body, "usr_exporter")
+        r = money_path.freeze_terms(conn, shipment_id, body, user["id"])
         conn.commit()
         return r
     return _money(go)
 
 
 @router.post("/shipments/{shipment_id}/quote")
-def create_quote(shipment_id: str, conn=Depends(get_conn)):
+def create_quote(shipment_id: str, user=Depends(auth.require_user), conn=Depends(get_conn)):
     def go():
         r = money_path.create_quote(conn, exporter_client(conn, shipment_id), shipment_id,
-                                    "usr_exporter")
+                                    user["id"])
         conn.commit()
         return r
     return _money(go)
 
 
 @router.post("/shipments/{shipment_id}/accept")
-def accept_terms(shipment_id: str, body: AcceptIn, conn=Depends(get_conn)):
+def accept_terms(shipment_id: str, body: AcceptIn, user=Depends(auth.require_user),
+                 conn=Depends(get_conn)):
     def go():
         r = money_path.accept(conn, exporter_client(conn, shipment_id), shipment_id,
-                              "usr_importer", body.terms_hash)
+                              user["id"], body.terms_hash)
         conn.commit()
         return r
     return _money(go)
 
 
 @router.post("/shipments/{shipment_id}/deposit")
-def deposit(shipment_id: str, conn=Depends(get_conn)):
+def deposit(shipment_id: str, user=Depends(auth.require_user), conn=Depends(get_conn)):
     def go():
         r = money_path.deposit_session(conn, exporter_client(conn, shipment_id), shipment_id,
-                                       "usr_importer")
+                                       user["id"])
         conn.commit()
         return r
     return _money(go)

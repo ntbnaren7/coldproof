@@ -76,6 +76,8 @@ TEMPLATES.env.globals.update(country_names=COUNTRY_NAMES, product_names=PRODUCT_
 
 
 def render(request: Request, name: str, **ctx: Any) -> HTMLResponse:
+    from app import auth
+    ctx.setdefault("me", auth.current_user(request))
     return TEMPLATES.TemplateResponse(request, name, ctx)
 
 
@@ -301,7 +303,14 @@ def geofence_check(probe: GeofenceProbe, conn=Depends(get_conn)) -> dict:
     return {**r.as_dict(), "expected_places": [p["id"] for p in places]}
 
 
-# --- money path actions (step 6). Fixed demo actors until sign-in (step 7). ------------------
+# --- money path actions: the signed-in user acts (money_path checks the organisation) --------
+
+def _ui_user(request: Request) -> dict:
+    from app import auth
+    u = auth.current_user(request)
+    if u is None:
+        raise HTTPException(401, "sign in first")
+    return u
 
 def _flash_sig(kind: str, msg: str) -> str:
     import hashlib
@@ -360,7 +369,7 @@ def _money_action(sid: str, fn, ok_msg: str):
 def ui_terms(sid: str, incoterm: str = Form(...), place: str = Form(...),
              range_min: str = Form(...), range_max: str = Form(...),
              tolerance_min: int = Form(...), deposit_pct: int = Form(...),
-             guarantee: bool = Form(False), conn=Depends(get_conn)):
+             guarantee: bool = Form(False), user=Depends(_ui_user), conn=Depends(get_conn)):
     from app.billing import money_path
     from app.rules import terms as T
     s = conn.execute("SELECT * FROM shipments WHERE id = %s", (sid,)).fetchone()
@@ -379,40 +388,71 @@ def ui_terms(sid: str, incoterm: str = Form(...), place: str = Form(...),
         return _back(sid, str(e), ok=False)
 
     def go():
-        money_path.freeze_terms(conn, sid, body, "usr_exporter")
+        money_path.freeze_terms(conn, sid, body, user["id"])
         conn.commit()
     return _money_action(sid, go, "Terms frozen and hashed")
 
 
 @router.post("/ui/shipments/{sid}/quote")
-def ui_quote(sid: str, conn=Depends(get_conn)):
+def ui_quote(sid: str, user=Depends(_ui_user), conn=Depends(get_conn)):
     from app import api
     from app.billing import money_path
 
     def go():
-        money_path.create_quote(conn, api.exporter_client(conn, sid), sid, "usr_exporter")
+        money_path.create_quote(conn, api.exporter_client(conn, sid), sid, user["id"])
         conn.commit()
     return _money_action(sid, go, "Quote created and finalised in Stripe")
 
 
 @router.post("/ui/shipments/{sid}/accept")
-def ui_accept(sid: str, terms_hash: str = Form(...), conn=Depends(get_conn)):
+def ui_accept(sid: str, terms_hash: str = Form(...), user=Depends(_ui_user),
+              conn=Depends(get_conn)):
     from app import api
     from app.billing import money_path
 
     def go():
-        money_path.accept(conn, api.exporter_client(conn, sid), sid, "usr_importer", terms_hash)
+        money_path.accept(conn, api.exporter_client(conn, sid), sid, user["id"], terms_hash)
         conn.commit()
     return _money_action(sid, go, "Terms accepted; draft invoice created")
 
 
 @router.post("/ui/shipments/{sid}/deposit")
-def ui_deposit(sid: str, conn=Depends(get_conn)):
+def ui_deposit(sid: str, user=Depends(_ui_user), conn=Depends(get_conn)):
     from app import api
     from app.billing import money_path
 
     def go():
-        r = money_path.deposit_session(conn, api.exporter_client(conn, sid), sid, "usr_importer")
+        r = money_path.deposit_session(conn, api.exporter_client(conn, sid), sid, user["id"])
         conn.commit()
         return RedirectResponse(r["url"], status_code=303)     # Stripe-hosted Checkout
     return _money_action(sid, go, "")
+
+
+
+@router.post("/ui/shipments/{sid}/verify")
+def ui_verify(sid: str, user=Depends(_ui_user), conn=Depends(get_conn)):
+    """Admin runs the final verification (then rules) on a delivered shipment."""
+    if user["party"] != "admin":
+        return _back(sid, "only an admin can run the final verification", ok=False)
+    from app import api
+    from app.state_machine import TransitionError
+    from app.verifier import service as vs
+    st = conn.execute("SELECT state FROM shipments WHERE id = %s", (sid,)).fetchone()
+    if st is None or st["state"] != "DELIVERED":
+        return _back(sid, f"final verification runs on delivered shipments "
+                     f"(state {st['state'] if st else 'unknown'})", ok=False)
+    try:
+        report, vid = vs.run(conn, sid, actor=f"user:{user['id']}")
+    except TransitionError as e:
+        conn.rollback()
+        return _back(sid, f"verification not recorded: {e}", ok=False)
+    conn.commit()
+    if vid is None:
+        return _back(sid, "not delivered yet: shown as a preview only", ok=False)
+    msg = f"Verification {report.verdict}"
+    if report.verdict == "pass":
+        r = api._apply_rules(conn, sid)
+        msg += "; settlement computed" if r.get("applied") else f"; rules: {r.get('reason')}"
+    else:
+        msg += ": sent to manual review"
+    return _back(sid, msg, ok=report.verdict == "pass")

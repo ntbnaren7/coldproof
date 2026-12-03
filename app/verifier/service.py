@@ -62,7 +62,25 @@ def load_inputs(conn: psycopg.Connection, shipment_id: str) -> tuple[Inputs, dic
                   logger_ts=c["logger_ts"], server_ts=int(c["server_received_at"].timestamp()))
              for c in conn.execute("SELECT * FROM checkpoints WHERE shipment_id = %s",
                                    (shipment_id,))]
-    inp = Inputs(shipment_id=shipment_id,
+    guards = []
+    for g in conn.execute("SELECT guardrail, result, detail_json FROM guardrail_results"
+                          " WHERE shipment_id = %s ORDER BY id", (shipment_id,)):
+        d = g["detail_json"] or {}
+        why = None
+        if g["guardrail"] == "G6":
+            cp = conn.execute("SELECT geofence_json, integrity_json FROM checkpoints WHERE id = %s",
+                              (d.get("checkpoint_id"),)).fetchone()
+            if cp:
+                bad = [s["code"] + ": " + s["reason"] for s in
+                       (cp["integrity_json"] or {}).get("signals", []) if s["result"] != "pass"]
+                gf = cp["geofence_json"] or {}
+                if gf.get("result") != "pass":
+                    bad.insert(0, "geofence: " + gf.get("reason", gf.get("result", "")))
+                why = "; ".join(bad)[:300] or None
+        guards.append({"guardrail": g["guardrail"], "result": g["result"],
+                       "kind": d.get("kind"), "checkpoint_id": d.get("checkpoint_id"),
+                       "why": why})
+    inp = Inputs(shipment_id=shipment_id, guardrails=guards,
                  delivered=s["state"] == "DELIVERED" or s["state"] in POST_DELIVERY,
                  devices=devices, scans=scans, ledger_intact=audit.verify_chain(conn).ok,
                  config=Config.from_terms(s["terms_body"]))

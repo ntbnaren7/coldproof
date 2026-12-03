@@ -16,6 +16,7 @@ import app.api as api
 from app.billing import stripe_client
 from app.main import app
 from app.rules import terms as T
+from evidence_kit import as_user
 from fake_stripe import FakeStripe
 from test_ingest import count
 
@@ -31,7 +32,7 @@ def fake(monkeypatch):
 
 @pytest.fixture
 def client(conn, fake):
-    return TestClient(app)
+    return as_user(TestClient(app), "usr_exporter")
 
 
 def state(conn, sid="shp_demo"):
@@ -48,6 +49,7 @@ def terms_hash(conn):
 
 
 def to_quoted(client):
+    as_user(client, "usr_exporter")
     assert client.post("/shipments/shp_demo/terms", json=T.worked_example()).status_code == 200
     r = client.post("/shipments/shp_demo/quote")
     assert r.status_code == 200, r.text
@@ -56,6 +58,7 @@ def to_quoted(client):
 
 def to_accepted(client, conn):
     to_quoted(client)
+    as_user(client, "usr_importer")
     r = client.post("/shipments/shp_demo/accept", json={"terms_hash": terms_hash(conn)})
     assert r.status_code == 200, r.text
     return r
@@ -163,6 +166,7 @@ def test_accept_exact_hash_creates_configured_draft_invoice(client, conn, fake):
 
 def test_accept_with_a_different_hash_is_refused_and_logged(client, conn, fake):
     to_quoted(client)
+    as_user(client, "usr_importer")
     r = client.post("/shipments/shp_demo/accept", json={"terms_hash": "0" * 64})
     assert r.status_code == 409 and state(conn) == "QUOTED"
     assert count(conn, "audit_log", "action = 'terms.accept_rejected'") == 1
@@ -173,6 +177,7 @@ def test_accept_retry_after_crash_is_idempotent(client, conn, fake):
     to_accepted(client, conn)
     conn.execute("UPDATE shipments SET state = 'QUOTED' WHERE id = 'shp_demo'")
     conn.commit()
+    as_user(client, "usr_importer")
     r = client.post("/shipments/shp_demo/accept", json={"terms_hash": terms_hash(conn)})
     assert r.status_code == 200
     assert sum(c[0] == "quotes.accept" for c in fake.calls) == 1
@@ -318,7 +323,7 @@ def test_live_keys_refused_and_keys_encrypted_at_rest(conn):
 
 
 def test_no_stripe_key_means_clear_503(conn, monkeypatch):
-    c = TestClient(app)
+    c = as_user(TestClient(app), "usr_exporter")
     c.post("/shipments/shp_demo/terms", json=T.worked_example())
     r = c.post("/shipments/shp_demo/quote")
     assert r.status_code == 503 and "no Stripe key" in r.json()["detail"]
@@ -336,6 +341,7 @@ def test_portal_flow_through_the_buttons(client, conn, fake):
     from app.canonical import canonical_hash
     assert terms_hash(conn) == canonical_hash(T.worked_example())   # form == worked example
     client.post("/ui/shipments/shp_demo/quote")
+    as_user(client, "usr_importer")
     page = client.get("/shipments/shp_demo").text
     assert "Accept terms as importer" in page and terms_hash(conn) in page
     client.post("/ui/shipments/shp_demo/accept", data={"terms_hash": terms_hash(conn)})
@@ -458,3 +464,20 @@ def test_terms_form_rejects_non_finite_numbers(client, conn, bad):
         "tolerance_min": "15", "deposit_pct": "30"}, follow_redirects=False)
     assert r.status_code == 303 and "err=" in r.headers["location"]
     assert state(conn) == "DRAFT"
+
+
+
+# --- sign-in binds every money action to the right organisation ------------------------------
+
+def test_money_actions_need_the_right_signed_in_party(client, conn, fake):
+    anon = TestClient(app)
+    assert anon.post("/shipments/shp_demo/terms", json=T.worked_example()).status_code == 401
+    as_user(client, "usr_importer")                      # importer cannot freeze terms
+    assert client.post("/shipments/shp_demo/terms", json=T.worked_example()).status_code == 403
+    to_quoted(client)
+    as_user(client, "usr_exporter")                      # exporter cannot accept for the buyer
+    r = client.post("/shipments/shp_demo/accept", json={"terms_hash": terms_hash(conn)})
+    assert r.status_code == 403 and state(conn) == "QUOTED"
+    as_user(client, "usr_forwarder")
+    assert client.post("/shipments/shp_demo/accept",
+                       json={"terms_hash": terms_hash(conn)}).status_code == 403

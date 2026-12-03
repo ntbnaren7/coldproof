@@ -20,6 +20,8 @@ os.environ["PLATFORM_STRIPE_WEBHOOK_SECRET"] = "whsec_test_" + "y" * 24
 os.environ["FERNET_KEY"] = "kQ1x2c0Wm0Hq7kq3mT7bq9Gm3QpQyZ8b6kq1JQm2a0E="
 os.environ["STRIPE_API_VERSION"] = "2026-11-18.endive"
 os.environ["APP_BASE_URL"] = "http://testserver"
+os.environ["SECRET_KEY"] = "test-secret-" + "s" * 40
+os.environ["DEMO_USER_PASSWORD"] = "demo-pass-for-tests"
 
 import pytest  # noqa: E402
 

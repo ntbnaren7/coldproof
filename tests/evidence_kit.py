@@ -132,3 +132,11 @@ def attach_terms(conn, body: dict, *, accepted=True, shipment_id="shp_demo",
                  (tid, awb, shipment_id))
     conn.commit()
     return tid
+
+
+
+def as_user(client, user_id: str):
+    """Sign the test client in as a seeded user (signed session cookie)."""
+    from app import auth
+    client.cookies.set(auth.COOKIE, auth.make_session(user_id))
+    return client

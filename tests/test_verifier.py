@@ -386,3 +386,19 @@ def test_two_scans_at_the_same_logger_second_fail(lg):
     scans[1] = dataclasses.replace(scans[1], logger_ts=scans[0].logger_ts)
     r = verify(inputs(lg, envs, scans=scans))
     assert r.verdict == "fail" and ("checkpoint_order", "fail") in codes(r)
+
+
+@pytest.mark.parametrize("result, verdict", [("pass", "pass"), ("flag", "review"),
+                                             ("fail", "review")])
+def test_scan_safeguards_force_manual_review(lg, result, verdict):
+    """Rule 31 / G14: a flagged or failed scan safeguard can never let a shipment auto-verify."""
+    envs = gen(lg, "clean")
+    inp = inputs(lg, envs)
+    inp.guardrails = [{"guardrail": "G6", "result": result, "kind": "handover",
+                       "checkpoint_id": "chk_h", "why": "S7: 197 km in 12 min"}]
+    r = verify(inp)
+    assert r.verdict == verdict
+    if result != "pass":
+        assert r.checks["scan_guards"] == "review"
+        assert any("Handover scan: G6 location" in f.detail for f in r.findings)
+    assert verify(inputs(lg, envs)).input_hash != r.input_hash     # safeguards are hashed in

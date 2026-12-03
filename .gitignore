@@ -8,3 +8,4 @@ logger_sim/keys/
 logger_sim/state/
 uploads/
 .env.bak
+data/

@@ -84,7 +84,10 @@ def _ll(fix: dict) -> tuple[float, float]:
 # --- S1 ------------------------------------------------------------------------------------
 
 def check_simulation_policy(source: str, *, demo_mode: bool, shipment_is_demo: bool,
-                            actor_party: str) -> Signal:
+                            actor_party: str, admin_grant: bool = False) -> Signal:
+    """Simulation needs DEMO_MODE, a demo shipment, and an admin: either the admin scans, or an
+    admin armed a single-use grant for this exact (shipment, kind) that the scanning party uses
+    (so the right party still makes the scan, G13)."""
     if source == "device_gps":
         return Signal("S1", "pass", "live device GPS")
     if source != "simulated":
@@ -93,9 +96,10 @@ def check_simulation_policy(source: str, *, demo_mode: bool, shipment_is_demo: b
         raise SimulationNotAllowed("simulated location is disabled on this server")
     if not shipment_is_demo:
         raise SimulationNotAllowed("simulated location is only allowed on demo shipments")
-    if actor_party != "admin":
+    if actor_party != "admin" and not admin_grant:
         raise SimulationNotAllowed("only an admin can simulate a location")
-    return Signal("S1", "pass", "SIMULATED LOCATION (demo mode, admin, demo shipment)")
+    how = "admin" if actor_party == "admin" else "armed by an admin for this scan"
+    return Signal("S1", "pass", f"SIMULATED LOCATION (demo mode, {how}, demo shipment)")
 
 
 # --- S2..S5 --------------------------------------------------------------------------------
@@ -168,10 +172,11 @@ def check_travel(prev: dict | None, lat_e7: int, lng_e7: int, received_s: int) -
 
 def assess(*, source: str, fixes: list[dict], server_received_ms: int, demo_mode: bool,
            shipment_is_demo: bool, actor_party: str, network_country: str | None,
+           admin_grant: bool = False,
            expected_country: str | None, prev_ground_scan: dict | None) -> IntegrityResult:
     """Run every signal. Raises SimulationNotAllowed if simulation is outside policy."""
     s1 = check_simulation_policy(source, demo_mode=demo_mode, shipment_is_demo=shipment_is_demo,
-                                 actor_party=actor_party)
+                                 actor_party=actor_party, admin_grant=admin_grant)
     signals = [s1, *check_trace(fixes, server_received_ms)]
     simulated = source == "simulated"
     if not simulated:

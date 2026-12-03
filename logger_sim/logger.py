@@ -97,12 +97,47 @@ def _post(url: str, payload: dict, password: str | None = None) -> int:
         return 1
 
 
+def _admin_session(base: str, hdr: dict, email: str, password: str):
+    """Sign in as the admin; returns an opener carrying the session cookie, or None."""
+    import http.cookiejar
+    import urllib.parse
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    form = urllib.parse.urlencode({"email": email, "password": password,
+                                   "next": "/scan"}).encode()
+    try:
+        opener.open(urllib.request.Request(base + "/login", data=form, headers=hdr), timeout=30)
+    except urllib.error.HTTPError as e:
+        print(f"sign-in failed: HTTP {e.code}", file=sys.stderr)
+        return None
+    if not any(c.name == "cp_session" for c in jar):
+        print("sign-in failed: wrong admin email or password", file=sys.stderr)
+        return None
+    return opener
+
+
 def cmd_register(a) -> int:
-    """Register the PUBLIC key with the server (POST /devices). The private key never leaves."""
+    """Register the PUBLIC key with the server (POST /devices, admin only). The private key
+    never leaves. Signs in as the admin first (session cookie), behind the portal password."""
     lg = Logger(a.device)
-    return _post(a.url.rstrip("/") + "/devices",
-                 {"device_id": a.device, "public_key_pem": lg.public_key()},
-                 a.password or os.environ.get("DASHBOARD_PASSWORD"))
+    base = a.url.rstrip("/")
+    gate = a.password or os.environ.get("DASHBOARD_PASSWORD")
+    admin_pw = a.admin_password or os.environ.get("DEMO_USER_PASSWORD", "")
+    hdr = {"Authorization": "Basic " + base64.b64encode(f"cli:{gate}".encode()).decode()} \
+        if gate else {}
+    opener = _admin_session(base, hdr, a.admin_email, admin_pw)
+    if opener is None:
+        return 1
+    req = urllib.request.Request(base + "/devices", method="POST", headers={
+        **hdr, "Content-Type": "application/json"}, data=json.dumps(
+        {"device_id": a.device, "public_key_pem": lg.public_key()}).encode())
+    try:
+        with opener.open(req, timeout=30) as r:
+            print(r.read().decode())
+            return 0
+    except urllib.error.HTTPError as e:
+        print(f"HTTP {e.code}: {e.read().decode()[:2000]}", file=sys.stderr)
+        return 1
 
 
 def cmd_upload(a) -> int:
@@ -149,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_scenario)
     p = sub.add_parser("register"); dev(p, False); p.add_argument("--url", required=True)
     p.add_argument("--password", help="portal password (default: $DASHBOARD_PASSWORD)")
+    p.add_argument("--admin-email", default="admin@demo.coldproof.test")
+    p.add_argument("--admin-password", help="admin sign-in (default: $DEMO_USER_PASSWORD)")
     p.set_defaults(fn=cmd_register)
     p = sub.add_parser("upload"); dev(p); p.add_argument("--url", required=True)
     p.set_defaults(fn=cmd_upload)

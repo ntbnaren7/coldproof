@@ -27,6 +27,10 @@
       <a href="/lanes" {% if active == 'lanes' %}aria-current="page"{% endif %}>{{ icon('route') }}<span>Lanes</span></a>
       <a href="/places" {% if active == 'places' %}aria-current="page"{% endif %}>{{ icon('pin') }}<span>Geofence</span></a>
       <a href="/audit" {% if active == 'audit' %}aria-current="page"{% endif %}>{{ icon('chain') }}<span>Audit ledger</span></a>
+      <a href="/scan" {% if active == 'scan' %}aria-current="page"{% endif %}>{{ icon('camera') }}<span>Scan</span></a>
+      <a href="/outbox" {% if active == 'outbox' %}aria-current="page"{% endif %}>{{ icon('mail') }}<span>Mailbox</span></a>
+      {% if me %}<form method="post" action="/logout" class="nav-form"><button type="submit" class="nav-user" title="Sign out">{{ icon('user') }}<span>{{ me.party.title() }} · sign out</span></button></form>
+      {% else %}<a href="/login" {% if active == 'login' %}aria-current="page"{% endif %}>{{ icon('user') }}<span>Sign in</span></a>{% endif %}
     </nav>
     <div class="side-foot">
       <div class="env"><span class="dot"></span>Stripe sandbox{% if demo_mode() %} · demo mode{% endif %}</div>

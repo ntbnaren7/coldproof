@@ -13,13 +13,14 @@ Reference data lives in seed/reference/*.json and is traceable:
 """
 
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from app import audit, db, geo
+from app import audit, auth, db, geo
 from app.models.shipments import create_shipment
 
 SEED_DIR = Path(__file__).resolve().parent / "seed"
@@ -133,10 +134,14 @@ def run(conn: psycopg.Connection) -> None:
             (IMPORTER_ID, EXPORTER_ID, "Creekside Fresh Trading (demo)",
              "importer@demo.coldproof.test", "Al Quoz Industrial Area 3"))
         _store_exporter_key(conn)
+        demo_pw = os.environ.get("DEMO_USER_PASSWORD", "")
         for uid, email, party, org in USERS:
             conn.execute(
                 "INSERT INTO users (id, email, party, org_id) VALUES (%s, %s, %s, %s)"
                 " ON CONFLICT DO NOTHING", (uid, email, party, org))
+            if demo_pw:     # demo sign-in; no password set = the account cannot sign in
+                conn.execute("UPDATE users SET password_hash = %s WHERE id = %s"
+                             " AND password_hash IS NULL", (auth.hash_password(demo_pw), uid))
         load_places(conn)
         for ev in json.loads((SEED_DIR / "carrier_events.json").read_text()):
             conn.execute(
@@ -158,6 +163,8 @@ def run(conn: psycopg.Connection) -> None:
                             lane_id=DEMO_LANE, shipment_id=DEMO_SHIPMENT_ID,
                             is_demo=True)
             audit.append(conn, "seed", "seed.loaded", {"awb": DEMO_AWB})
+        conn.execute("UPDATE shipments SET forwarder_id = 'fwd_demo' WHERE id = %s"
+                     " AND forwarder_id IS NULL", (DEMO_SHIPMENT_ID,))
 
 
 if __name__ == "__main__":

@@ -13,7 +13,8 @@ from test_ingest import count, pair, register, upload
 
 @pytest.fixture
 def client(conn):
-    return TestClient(app)
+    from evidence_kit import as_user
+    return as_user(TestClient(app), "usr_admin")
 
 
 @pytest.fixture

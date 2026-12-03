@@ -71,10 +71,15 @@
 <div class="card section">
   <div class="card-head"><div><h2>Payment</h2>
     <p>On the exporter's Stripe account (test mode). Export rules: buyer name, address outside India and a goods description go on every charge; cards use 3D Secure.</p></div>
-    <span class="chip">Acting as {{ 'exporter' if s.state in ('DRAFT', 'TERMS_APPROVED') else 'importer' }} · sign-in in step 7</span></div>
+    {% set need = 'exporter' if s.state in ('DRAFT', 'TERMS_APPROVED') else 'importer' %}
+    {% set can_act = me and me.party == need and me.org_id == (s.exporter_id if need == 'exporter' else s.importer_id) %}
+    <span class="chip">{{ icon('user') }}{% if me %}{{ me.email }}{% else %}not signed in{% endif %}</span></div>
   <div class="card-body">
     {% set t = terms_row.body_json if terms_row else none %}
-    {% if s.state == 'DRAFT' %}
+    {% if s.state in ('DRAFT', 'TERMS_APPROVED', 'QUOTED', 'ACCEPTED') and not can_act %}
+      <p class="small muted" style="margin:0 0 12px">Next step is for the {{ need }}. <a href="/login?next=/shipments/{{ s.id }}">Sign in as the {{ need }}</a> to continue.</p>
+    {% endif %}
+    {% if s.state == 'DRAFT' and can_act %}
       <form method="post" action="/ui/shipments/{{ s.id }}/terms" class="terms-form">
         <label>Incoterm<select name="incoterm">{% for c in ['FCA','CPT','CIP','DAP','DPU','DDP'] %}<option {% if c == 'FCA' %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
         <label>Named place<input type="text" name="place" value="COK airport" required maxlength="120"></label>
@@ -86,7 +91,7 @@
         <p class="muted small">Tiers (lower-inclusive): 0–60 degree-min 0%, 60 → 3%, 180 → 8%, 480 → 15%, 1200 → 30% (cap). Gap rule: silence over 15 min counts at the last deviation or range max + 4 °C.</p>
         <button class="btn primary" type="submit">Freeze terms as exporter</button>
       </form>
-    {% else %}
+    {% elif s.state != 'DRAFT' %}
       <dl class="kv">
         <dt>Terms</dt><dd>{% if t %}{{ terms_summary(t) }}{% else %}—{% endif %}</dd>
         <dt>Terms hash</dt><dd class="mono">{{ s.terms_hash or '—' }}</dd>
@@ -100,7 +105,8 @@
         {% endif %}
       </dl>
       <div class="actions">
-      {% if s.state == 'TERMS_APPROVED' %}
+      {% if not can_act %}{# nothing: the other party acts #}
+      {% elif s.state == 'TERMS_APPROVED' %}
         <form method="post" action="/ui/shipments/{{ s.id }}/quote"><button class="btn primary" type="submit">Create quote in Stripe (exporter)</button></form>
       {% elif s.state == 'QUOTED' %}
         <form method="post" action="/ui/shipments/{{ s.id }}/accept">
@@ -177,7 +183,10 @@
     <div><h2>Verification</h2>
       <p>{% if matches_stored %}Same result as the stored final run: the evidence has not changed since.{% elif report.final %}Recomputed now from the signed records; the stored final run below is the one that counts.{% else %}Preview: re-checked from the signed records on every page load. The final run happens at delivery.{% endif %}
          Rules <span class="mono">{{ report.rules_version }}</span>, input hash <span class="mono" title="{{ report.input_hash }}">{{ report.input_hash | short(12) }}…</span></p></div>
-    {{ check_chip(report.verdict) }}
+    <div class="row">{{ check_chip(report.verdict) }}
+    {% if me and me.party == 'admin' and s.state == 'DELIVERED' %}
+      <form method="post" action="/ui/shipments/{{ s.id }}/verify"><button class="btn primary" type="submit">Run final verification</button></form>
+    {% endif %}</div>
   </div>
   {% if latest_verification %}
   <div class="card-body" style="padding-bottom:0">
@@ -214,8 +223,17 @@
   </div>
 </div>
 
-<div class="card section">
-  <div class="card-head"><div><h2>Scans</h2><p>Server-timed, logger-bound, with location integrity signals.</p></div></div>
+<div class="card section" id="scans">
+  <div class="card-head"><div><h2>Scans</h2><p>Server-timed, logger-bound, with location integrity signals.</p></div>
+    {% if me and me.party != 'admin' %}<a class="btn" href="/scan/{{ s.id }}">{{ icon('camera') }} Scan</a>{% endif %}</div>
+  {% if me and me.party == 'admin' and s.is_demo and demo_mode() %}
+  <form method="post" action="/admin/simulation" class="card-body row sim-form">
+    <input type="hidden" name="shipment_id" value="{{ s.id }}">
+    <label class="field">Arm one simulated location (admin, demo only)<select name="kind">{% for k in ['dispatch','handover','collection','delivery'] %}<option>{{ k }}</option>{% endfor %}</select></label>
+    <button class="btn" type="submit">Arm for the next scan</button>
+    <p class="muted small" style="margin:0">The right party still scans; the location is generated inside the verified place and labelled simulated. Expires in 15 min, single use.</p>
+  </form>
+  {% endif %}
   {% if checkpoints %}
   <div class="table-wrap">
   <table>
@@ -227,7 +245,7 @@
         <td>{% if c.geofence_json %}{{ result_chip(c.geofence_json.result) }} <span class="muted">{{ c.geofence_json.distance_m }} m</span>{% else %}<span class="muted">—</span>{% endif %}
             {% if c.location_source == 'simulated' %}<span class="chip info">Simulated location</span>{% endif %}</td>
         <td>{% if c.integrity_json %}{{ result_chip(c.integrity_json.result) }}{% else %}<span class="muted">—</span>{% endif %}</td>
-        <td class="mono">{{ c.chain_head | short(12) }}…</td></tr>
+        <td class="mono">{{ c.chain_head | short(12) }}…{% if c.photo_sha256 and me %} <a href="/photos/{{ c.photo_sha256 }}" target="_blank" rel="noopener">photo</a>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

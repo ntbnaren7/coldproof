@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, state_chip %}
+{% block title %}Scan {{ s.id }} · ColdProof{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/scan">Scan</a> / <span class="mono">{{ s.id }}</span></div>
+<div class="page-head"><div><h1>{{ kinds[0].title() if kinds else 'No scan due' }} scan</h1>
+  <p>Signed in as {{ me.email }} ({{ me.party }}). Time comes from the server, never this phone.</p></div>{{ state_chip(s.state) }}</div>
+{% if not kinds %}
+<div class="card"><div class="empty"><strong>No scan due for you</strong>This shipment is in {{ s.state.replace('_',' ').title() }}.</div></div>
+{% else %}
+{% set kind = kinds[0] %}
+<div class="card" id="scan-app" data-shipment="{{ s.id }}" data-kind="{{ kind }}" data-user="{{ me.id }}"
+     data-ttl="{{ ttl }}" data-demo="{{ 'true' if demo else 'false' }}" data-simulated="{{ 'true' if grant[kind] else 'false' }}">
+  <ol class="scan-steps">
+    <li id="st-key"><div class="st-head"><b>1. Phone key</b><span class="st-state muted">checking…</span></div>
+      <p class="muted small">A signing key is created on this phone and never leaves it. Only its public half is registered.</p></li>
+    {% if kind == 'handover' %}
+    <li><div class="st-head"><b>AWB</b></div>
+      <label class="field">Air waybill number<input id="awb" type="text" inputmode="numeric" placeholder="176-12345675" value="{{ s.awb_number or '' }}" maxlength="14"></label>
+      <label class="field">Seal number (optional)<input id="seal" type="text" maxlength="40"></label></li>
+    {% endif %}
+    <li id="st-code"><div class="st-head"><b>2. One-time code</b><span class="st-state muted"></span></div>
+      <div class="code-box mono" id="code" aria-live="polite">––––––</div>
+      <button class="btn primary" id="btn-code" type="button">Get code</button>
+      <p class="muted small">Valid for {{ ttl }} s, for this scan only.</p></li>
+    <li id="st-logger"><div class="st-head"><b>3. Logger signs the code</b><span class="st-state muted"></span></div>
+      {% if demo %}<button class="btn" id="btn-logger" type="button" disabled>Logger: sign code</button>
+      <p class="muted small">Demo: the script logger on the server machine signs the code into its own chain, as the physical logger's button would.</p>
+      {% else %}<p class="muted small">Press the logger's sign button now.</p>{% endif %}</li>
+    <li id="st-photo"><div class="st-head"><b>4. Photo (in-app camera)</b><span class="st-state muted"></span></div>
+      <div class="cam"><video id="video" playsinline muted></video><canvas id="canvas" hidden></canvas><img id="shot" alt="Captured photo" hidden></div>
+      <div class="row"><button class="btn" id="btn-cam" type="button">Start camera</button><button class="btn" id="btn-shot" type="button" disabled>Capture</button></div></li>
+    <li id="st-gps"><div class="st-head"><b>5. Location</b><span class="st-state muted"></span></div>
+      {% if grant[kind] %}<p class="small"><span class="chip info">{{ icon('shield') }}Simulated location armed by an admin</span> This scan will be labelled simulated everywhere.</p>
+      {% else %}<button class="btn" id="btn-gps" type="button">Start GPS</button>
+      <p class="muted small">Collects several live fixes over a few seconds (a single or frozen fix is flagged).</p>{% endif %}</li>
+    <li id="st-send"><div class="st-head"><b>6. Sign and send</b><span class="st-state muted"></span></div>
+      <button class="btn primary" id="btn-send" type="button" disabled>Sign and send scan</button>
+      <div id="result" aria-live="polite"></div></li>
+  </ol>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/static/scan.js" defer></script>{% endblock %}

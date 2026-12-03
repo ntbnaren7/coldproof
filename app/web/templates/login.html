@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Sign in · ColdProof{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Sign in</h1><p>Each scan is bound to a party: exporter (dispatch), forwarder (handover), importer (collection, delivery).</p></div></div>
+<div class="card narrow">
+  <form method="post" action="/login" class="card-body stack">
+    <input type="hidden" name="next" value="{{ next }}">
+    {% if error %}<div class="flash crit" role="alert">{{ error }}</div>{% endif %}
+    <label>Email<input type="text" name="email" autocomplete="username" required inputmode="email"></label>
+    <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="btn primary" type="submit">Sign in</button>
+    <p class="muted small">Demo accounts: exporter@, forwarder@, importer@, admin@demo.coldproof.test</p>
+  </form>
+</div>
+{% endblock %}

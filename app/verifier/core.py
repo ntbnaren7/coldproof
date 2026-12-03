@@ -21,7 +21,7 @@ from typing import Any
 from app import chain, crypto
 from app.canonical import canonical_hash, sha256_hex
 
-RULES_VERSION = "verifier-1"
+RULES_VERSION = "verifier-2"      # 2: scan safeguards (guardrail_results) force review
 KINDS = ("dispatch", "handover", "collection", "delivery")
 
 # Display order + plain-language names for the evidence page.
@@ -39,6 +39,7 @@ CHECKS = {
     "flatline": "Not a flat or synthetic trace",
     "two_logger": "Two loggers agree",
     "coverage": "Log covers dispatch to delivery",
+    "scan_guards": "Scan safeguards (code, logger, photo, location)",
 }
 SEVERITY_RANK = {"fail": 4, "review": 3, "pending": 2, "gap": 1, "notice": 0}
 
@@ -125,6 +126,7 @@ class Inputs:
     scans: list[Scan]
     config: Config = field(default_factory=Config)
     ledger_intact: bool = True         # the audit hash chain verified (service checks it)
+    guardrails: list[dict[str, Any]] = field(default_factory=list)   # guardrail_results rows
 
 
 @dataclass(frozen=True)
@@ -414,6 +416,15 @@ def verify(inp: Inputs) -> Report:
                     add("two_logger", "review", f"{ids[a_i]} and {ids[b_i]} differ by more than "
                         f"{cfg.two_logger_mC / 1000:.1f} °C for {dur // 60} min")
 
+    # --- scan safeguards (rule 31, G14): any flag or fail -> manual review, never a payout ----
+    for g in sorted(inp.guardrails, key=lambda g: (g.get("kind") or "", g["guardrail"])):
+        if g["result"] in ("flag", "fail"):
+            what = {"G5": "photo reuse", "G6": "location", "G7": "airline records",
+                    "G8": "flight timing", "G9": "physics"}.get(g["guardrail"], g["guardrail"])
+            add("scan_guards", "review",
+                f"{(g.get('kind') or 'scan').title()} scan: {g['guardrail']} {what} "
+                f"{g['result']}" + (f" ({g['why']})" if g.get("why") else ""))
+
     # --- verdict ------------------------------------------------------------------------------
     checks: dict[str, str] = {c: "pass" for c in CHECKS}
     for f in F:
@@ -433,6 +444,8 @@ def verify(inp: Inputs) -> Report:
         "shipment_id": inp.shipment_id,
         "delivered": inp.delivered,
         "ledger_intact": inp.ledger_intact,
+        "guardrails": sorted([[g.get("checkpoint_id") or "", g["guardrail"], g["result"]]
+                              for g in inp.guardrails]),
         "config": asdict(cfg),
         "devices": [{"device_id": d.device_id, "status": d.status,
                      "key_sha256": sha256_hex((d.public_key_pem or "").encode()),

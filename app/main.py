@@ -3,12 +3,13 @@ import os
 import secrets
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from app import audit, db
+from app import audit, auth, db
 from app.api import router as api_router
+from app.scans.routes import router as scan_router
 from app.web.routes import router as web_router
 
 app = FastAPI(title="ColdProof")
@@ -16,6 +17,7 @@ app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "web" / "
           name="static")
 app.include_router(web_router)
 app.include_router(api_router)
+app.include_router(scan_router)
 
 # Until role sign-in lands (step 7), an optional shared password protects the portal when it is
 # exposed through a tunnel for phone review. Set DASHBOARD_PASSWORD in .env to enable.
@@ -94,8 +96,7 @@ def healthz() -> dict:
 
 
 @app.get("/admin/audit/verify")
-def audit_verify() -> dict:
-    # TODO(step 7): restrict to admin once sign-in exists.
+def audit_verify(user=Depends(auth.require_party("admin"))) -> dict:
     with db.connect() as conn:
         check = audit.verify_chain(conn)
     return {"ok": check.ok, "entries": check.entries, "head": check.head,

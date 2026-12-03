@@ -55,6 +55,14 @@ def fire(conn, sid: str, trigger: str, actor: str, ctx: dict) -> None:
         raise MoneyPathError(409, f"already done or not allowed now ({e})") from e
 
 
+def _require_org(conn, user_id: str, s: dict, party: str) -> None:
+    """The acting user must be this shipment's exporter / importer (rule 19, G13)."""
+    u = conn.execute("SELECT * FROM users WHERE id = %s", (user_id,)).fetchone()
+    org = s["exporter_id"] if party == "exporter" else s["importer_id"]
+    if u is None or u["party"] != party or u["org_id"] != org:
+        raise MoneyPathError(403, f"only the shipment's {party} can do this")
+
+
 def _need_state(s: dict, *states: str) -> None:
     if s["state"] not in states:
         raise MoneyPathError(409, f"not allowed in state {s['state']}")
@@ -144,6 +152,7 @@ def freeze_terms(conn, sid: str, body: dict, actor_user: str) -> dict:
         raise MoneyPathError(422, "; ".join(problems))
     with conn.transaction():
         s = _shipment(conn, sid, lock=True)
+        _require_org(conn, actor_user, s, "exporter")
         _need_state(s, "DRAFT")
         _payments_enabled(conn, s)
         if body["goods_value_minor"] != s["goods_value_minor"] or body["currency"] != s["currency"]:
@@ -194,6 +203,7 @@ def _ensure_product(conn, client, s: dict) -> str:
 
 def create_quote(conn, client, sid: str, actor_user: str) -> dict:
     s = _shipment(conn, sid)
+    _require_org(conn, actor_user, s, "exporter")
     _need_state(s, "TERMS_APPROVED")
     _payments_enabled(conn, s)
     t = _terms(conn, s)

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, state_chip %}
+{% block title %}Scan · ColdProof{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Scan</h1><p>Signed in as <b>{{ me.email }}</b> ({{ me.party }}). Scans due for you right now:</p></div></div>
+<div class="card">
+  {% if due %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Shipment</th><th>Route</th><th>State</th><th>Scan</th></tr></thead>
+    <tbody>{% for s, kinds in due %}
+      <tr><td class="mono">{{ s.id }}</td><td class="mono">{{ s.o }} → {{ s.d }}</td><td>{{ state_chip(s.state) }}</td>
+        <td><a class="btn primary" href="/scan/{{ s.id }}">{{ icon('camera') }} {{ kinds[0].title() }}</a></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}
+  <div class="empty"><strong>Nothing to scan</strong>No shipment is waiting for a {{ me.party }} scan.</div>
+  {% endif %}
+</div>
+{% endblock %}
