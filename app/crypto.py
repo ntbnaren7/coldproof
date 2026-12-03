@@ -6,6 +6,7 @@ phone); the server only ever loads public keys (rule 16).
 
 import base64
 import binascii
+import functools
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
@@ -32,6 +33,12 @@ def public_pem(key: ec.EllipticCurvePrivateKey) -> str:
                                          serialization.PublicFormat.SubjectPublicKeyInfo).decode()
 
 
+def public_key_pem(key: ec.EllipticCurvePublicKey) -> str:
+    """Normalised PEM for a public key (what the server stores)."""
+    return key.public_bytes(serialization.Encoding.PEM,
+                            serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+
+
 def load_private(pem: bytes) -> ec.EllipticCurvePrivateKey:
     key = serialization.load_pem_private_key(pem, password=None)
     if not isinstance(key, ec.EllipticCurvePrivateKey) or key.curve.name != "secp256r1":
@@ -52,6 +59,13 @@ def load_public(pem: str) -> ec.EllipticCurvePublicKey:
 
 def sign(key: ec.EllipticCurvePrivateKey, data: bytes) -> str:
     return base64.b64encode(key.sign(data, _ALGO)).decode()
+
+
+@functools.lru_cache(maxsize=50_000)
+def verify_pem_cached(public_pem_str: str, data: bytes, sig_b64: str) -> bool:
+    """Same as verify() for a PEM key; memoised so re-verifying stored evidence on every page
+    view costs one check per record per process. Pure: the inputs fully determine the answer."""
+    return verify(load_public(public_pem_str), data, sig_b64)
 
 
 def verify(public: ec.EllipticCurvePublicKey | str, data: bytes, sig_b64: str) -> bool:

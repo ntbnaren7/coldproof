@@ -18,6 +18,8 @@ from pydantic import BaseModel, Field
 from app import audit, db, geo, reference
 from app.config import settings
 from app.state_machine import SHIPMENT_STATES
+from app.verifier import service as verifier
+from app.verifier.core import CHECKS
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 router = APIRouter()
@@ -171,8 +173,18 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
                            " LIMIT 100", (sid,)).fetchall()
     expected = {k: reference.expected_places(conn, s, k) for k in
                 ("dispatch", "handover", "collection", "delivery")}
+    inp, srow = verifier.load_inputs(conn, sid)
+    report = verifier.verify(inp)          # preview: always recomputed from the signed bytes
+    devices = [{"device_id": d.device_id, "position": d.position, "status": d.status,
+                "records": len(d.rows),
+                "readings": sum(r.type == "reading" for r in d.rows)} for d in inp.devices]
+    latest = verifier.latest(conn, sid)
+    terms = srow["terms_body"] or {}
     return render(request, "shipment.html", active="shipments", s=s, checkpoints=checkpoints,
-                  entries=entries, expected=expected, main_path=MAIN_PATH)
+                  entries=entries, expected=expected, main_path=MAIN_PATH, report=report,
+                  devices=devices, readings_total=sum(d["readings"] for d in devices),
+                  range_mC=terms.get("range_mC"), checks=CHECKS, latest_verification=latest,
+                  matches_stored=bool(latest and latest["input_hash"] == report.input_hash))
 
 
 @router.get("/lanes", response_class=HTMLResponse)

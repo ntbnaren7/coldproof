@@ -195,6 +195,24 @@ select:focus, input:focus, button:focus-visible, a:focus-visible {
 .map { height: 420px; border-radius: 0 0 var(--radius) var(--radius); background: var(--surface-2); }
 .map.tall { height: 560px; }
 .chart-box { position: relative; height: 260px; }
+.chart-box.tall { height: 320px; }
+.chart-note { margin: 8px 0 0; font-size: 12px; }
+.small { font-size: 12px; }
+.evidence-stats { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 12px; }
+.evidence-stats div { font-size: 12.5px; color: var(--ink-2); }
+.evidence-stats b { display: block; font-size: 17px; font-weight: 600; color: var(--ink);
+  font-variant-numeric: tabular-nums; }
+.table-toggle { margin-top: 12px; }
+.table-toggle summary { cursor: pointer; font-size: 12.5px; color: var(--accent-ink); }
+.table-toggle .table-wrap { max-height: 320px; overflow-y: auto; margin-top: 8px;
+  border: 1px solid var(--hair); border-radius: 6px; }
+.verify-grid { gap: 0; }
+.verify-grid > .table-wrap { border-right: 1px solid var(--hair); }
+.findings { padding: 14px 16px; min-width: 0; }
+.findings h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.finding-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.finding-list li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px;
+  align-items: start; overflow-wrap: anywhere; }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); }
 .legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle;
   margin-right: 6px; }
@@ -220,6 +238,7 @@ select:focus, input:focus, button:focus-visible, a:focus-visible {
 @media (max-width: 960px) {
   .g-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .g-main, .g-2 { grid-template-columns: minmax(0, 1fr); }
+  .verify-grid > .table-wrap { border-right: 0; border-bottom: 1px solid var(--hair); }
 }
 @media (max-width: 720px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
@@ -238,6 +257,7 @@ select:focus, input:focus, button:focus-visible, a:focus-visible {
   th, td { padding: 8px 12px; }
   .map { height: 340px; }
   .stat .value { font-size: 22px; }
+  .chart-box.tall { height: 260px; }
 }
 
 /* Leaflet overrides */

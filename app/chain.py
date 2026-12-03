@@ -30,6 +30,7 @@ TEMP_MIN_MC, TEMP_MAX_MC = -80_000, 80_000     # physically sane probe range
 
 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")      # no '|', '/', '\', '.': unambiguous + path-safe
+MAX_INT = 2**53 - 1                             # fits Postgres bigint and JavaScript numbers
 HASH_RE = re.compile(r"[0-9a-f]{64}")
 
 
@@ -62,8 +63,9 @@ def validate_record(record: Any) -> list[str]:
     if not (isinstance(record["prev_hash"], str) and HASH_RE.fullmatch(record["prev_hash"])):
         errs.append("prev_hash must be 64 lowercase hex characters")
     for k in ("seq", "ts"):
-        if not isinstance(record[k], int) or isinstance(record[k], bool) or record[k] < 0:
-            errs.append(f"{k} must be a non-negative integer")
+        if not isinstance(record[k], int) or isinstance(record[k], bool) \
+                or not 0 <= record[k] <= MAX_INT:
+            errs.append(f"{k} must be an integer in 0..{MAX_INT}")
     if record["type"] not in TYPES:
         errs.append(f"type must be one of {TYPES}")
     t = record["temp_mC"]
@@ -122,7 +124,8 @@ class ChainResult:
 def verify(envelopes: list[dict], public_key: str | ec.EllipticCurvePublicKey, *,
            shipment_id: str, device_id: str) -> ChainResult:
     """Verify a full chain from seq 0 in submitted order. Never trusts stored hashes."""
-    pub = crypto.load_public(public_key) if isinstance(public_key, str) else public_key
+    pem = public_key if isinstance(public_key, str) else None
+    pub = crypto.load_public(public_key) if pem else public_key
     problems: list[Problem] = []
     if not (valid_id(shipment_id) and valid_id(device_id)):
         return ChainResult(False, len(envelopes or []), None,
@@ -151,7 +154,8 @@ def verify(envelopes: list[dict], public_key: str | ec.EllipticCurvePublicKey, *
             problems.append(Problem(seq, i, "wrong_device", f"record is from {rec['device_id']!r}"))
         if env.get("hash") != h:
             problems.append(Problem(seq, i, "bad_hash", "stored hash does not match record"))
-        if not crypto.verify(pub, data, str(env.get("sig", ""))):
+        sig = str(env.get("sig", ""))
+        if not (crypto.verify_pem_cached(pem, data, sig) if pem else crypto.verify(pub, data, sig)):
             problems.append(Problem(seq, i, "bad_signature", "signature invalid for device key"))
 
         if i == 0:

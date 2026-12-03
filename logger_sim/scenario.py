@@ -7,9 +7,10 @@ Checkpoint records here carry OFFLINE-<KIND> codes. In a live run (step 7) the s
 a real one-time code from the server and the logger signs that instead.
 """
 
+import copy
 import random
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,12 +27,14 @@ class ScenarioError(ValueError):
 
 
 def ts_of(value: Any) -> int:
-    if isinstance(value, datetime):
-        return int(value.timestamp())
     try:
-        return int(datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp())
+        dt = value if isinstance(value, datetime) else \
+            datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError as e:
         raise ScenarioError(f"bad timestamp {value!r}") from e
+    if dt.tzinfo is None:          # no zone given: UTC, never the machine's local time
+        dt = dt.replace(tzinfo=UTC)
+    return int(dt.timestamp())
 
 
 @dataclass
@@ -49,6 +52,29 @@ def load(path: str | Path) -> dict:
     if sorted(data["checkpoints"]) != sorted(KINDS):
         raise ScenarioError(f"scenario needs exactly the checkpoints {KINDS}")
     return data
+
+
+def _iso(ts: int) -> str:
+    return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def shift(sc: dict, seconds: int) -> dict:
+    """Copy of the scenario with every time moved by `seconds` (shape and grid unchanged)."""
+    out = copy.deepcopy(sc)
+    for k in ("logger_start", "logger_stop"):
+        out[k] = _iso(ts_of(sc[k]) + seconds)
+    out["checkpoints"] = {k: _iso(ts_of(v) + seconds) for k, v in sc["checkpoints"].items()}
+    for key, field in (("excursions", "start"), ("gaps", "start"), ("gaps", "end"),
+                       ("tamper", "at")):
+        for item in out.get(key, []) or []:
+            item[field] = _iso(ts_of(item[field]) + seconds)
+    return out
+
+
+def end_at(sc: dict, when: int) -> dict:
+    """Rebase so the logger stops at `when` (Unix s), keeping the reading grid on whole minutes."""
+    delta = when - ts_of(sc["logger_stop"])
+    return shift(sc, delta - delta % 60)
 
 
 def build(sc: dict) -> Timeline:

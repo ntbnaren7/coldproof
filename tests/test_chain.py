@@ -378,3 +378,20 @@ def test_reinit_does_not_follow_planted_symlink(logger, tmp_path):
     assert target.read_text() == "untouched"
     assert not logger.key_path.is_symlink()
     assert stat.S_IMODE(os.stat(logger.key_path).st_mode) == 0o600
+
+
+def test_scenario_rebase_keeps_shape(logger):
+    """`scenario --end-at` moves every time together: same temperatures, same grid, same order."""
+    sc = scenario.load(SCEN / "case_a.yaml")
+    moved = scenario.end_at(sc, 1_700_000_000)
+    a, b = scenario.build(sc), scenario.build(moved)
+    assert [t for _, t in a.readings] == [t for _, t in b.readings]
+    delta = b.readings[0][0] - a.readings[0][0]
+    assert all(y[0] - x[0] == delta for x, y in zip(a.readings, b.readings))
+    assert [k for _, k in b.checkpoints] == [k for _, k in a.checkpoints]
+    assert scenario.ts_of(moved["logger_stop"]) <= 1_700_000_000 < \
+        scenario.ts_of(moved["logger_stop"]) + 60
+
+
+def test_naive_timestamp_is_utc():
+    assert scenario.ts_of("2026-12-05T12:20:00") == scenario.ts_of("2026-12-05T12:20:00Z")

@@ -42,3 +42,11 @@
 {% macro country(code) -%}
 <span class="code-pill" title="{{ country_names.get(code, code) }}">{{ code }}</span>
 {%- endmacro %}
+
+{% macro check_chip(status) -%}
+{%- set m = {'pass': ('good', 'check', 'Pass'), 'review': ('warn', 'alert', 'Review'),
+             'fail': ('crit', 'x', 'Fail'), 'gap': ('warn', 'clock', 'Gap rule'),
+             'pending': ('', 'clock', 'Pending'), 'notice': ('info', 'dot', 'Notice'),
+             'n/a': ('', 'dot', 'n/a')}[status] -%}
+<span class="chip {{ m[0] }}">{{ icon(m[1]) }}{{ m[2] }}</span>
+{%- endmacro %}

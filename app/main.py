@@ -8,16 +8,35 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from app import audit, db
+from app.api import router as api_router
 from app.web.routes import router as web_router
 
 app = FastAPI(title="ColdProof")
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "web" / "static")),
           name="static")
 app.include_router(web_router)
+app.include_router(api_router)
 
 # Until role sign-in lands (step 7), an optional shared password protects the portal when it is
 # exposed through a tunnel for phone review. Set DASHBOARD_PASSWORD in .env to enable.
-_OPEN_PATHS = {"/healthz"}
+# /ingest/readings is open: loggers authenticate with signatures (see app/api.py).
+_OPEN_PATHS = {"/healthz", "/ingest/readings"}
+
+
+MAX_INGEST_BYTES = 8 * 1024 * 1024     # ~10k envelopes at ~500 bytes, with headroom
+
+
+@app.middleware("http")
+async def ingest_body_limit(request: Request, call_next):
+    """The open ingest endpoint refuses oversized bodies before parsing them."""
+    if request.url.path == "/ingest/readings":
+        try:
+            size = int(request.headers.get("content-length", ""))
+        except ValueError:
+            return Response("Content-Length required", status_code=411)
+        if size > MAX_INGEST_BYTES:
+            return Response("Upload too large", status_code=413)
+    return await call_next(request)
 
 
 @app.middleware("http")

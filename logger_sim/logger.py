@@ -5,7 +5,8 @@
     uv run python -m logger_sim.logger read --device lg-0007 --shipment shp_demo --temp-mc 2600
     uv run python -m logger_sim.logger sign-challenge --device lg-0007 --shipment shp_demo --code K7Q2
     uv run python -m logger_sim.logger verify --device lg-0007 --shipment shp_demo
-    uv run python -m logger_sim.logger scenario logger_sim/scenarios/case_a.yaml
+    uv run python -m logger_sim.logger scenario logger_sim/scenarios/case_a.yaml [--end-at now]
+    uv run python -m logger_sim.logger register --device lg-0007 --url http://localhost:8000
     uv run python -m logger_sim.logger upload --device lg-0007 --shipment shp_demo --url http://localhost:8000
     uv run python -m logger_sim.logger tamper --device lg-0007 --shipment shp_demo --seq 12 --temp-mc 3000
 
@@ -13,9 +14,12 @@ Timestamps default to the current Unix time; pass --ts to set the logger's clock
 """
 
 import argparse
+import base64
 import json
+import os
 import sys
 import time
+import urllib.error
 import urllib.request
 
 from logger_sim import scenario as scenario_mod
@@ -65,6 +69,9 @@ def cmd_verify(a) -> int:
 
 def cmd_scenario(a) -> int:
     sc = scenario_mod.load(a.file)
+    if a.end_at:
+        when = int(time.time()) if a.end_at == "now" else scenario_mod.ts_of(a.end_at)
+        sc = scenario_mod.end_at(sc, when)
     lg = Logger(a.device or sc["device_id"])
     if not lg.key_path.exists():
         lg.init()
@@ -75,15 +82,34 @@ def cmd_scenario(a) -> int:
     return 0
 
 
+def _post(url: str, payload: dict, password: str | None = None) -> int:
+    headers = {"Content-Type": "application/json"}
+    if password:
+        headers["Authorization"] = "Basic " + base64.b64encode(f"cli:{password}".encode()).decode()
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers,
+                                 method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            print(r.read().decode())
+            return 0
+    except urllib.error.HTTPError as e:
+        print(f"HTTP {e.code}: {e.read().decode()[:2000]}", file=sys.stderr)
+        return 1
+
+
+def cmd_register(a) -> int:
+    """Register the PUBLIC key with the server (POST /devices). The private key never leaves."""
+    lg = Logger(a.device)
+    return _post(a.url.rstrip("/") + "/devices",
+                 {"device_id": a.device, "public_key_pem": lg.public_key()},
+                 a.password or os.environ.get("DASHBOARD_PASSWORD"))
+
+
 def cmd_upload(a) -> int:
     lg = Logger(a.device)
-    body = json.dumps({"device_id": a.device, "shipment_id": a.shipment,
-                       "envelopes": lg.envelopes(a.shipment)}).encode()
-    req = urllib.request.Request(a.url.rstrip("/") + "/ingest/readings", data=body,
-                                 headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=30) as r:
-        print(r.read().decode())
-    return 0
+    return _post(a.url.rstrip("/") + "/ingest/readings",
+                 {"device_id": a.device, "shipment_id": a.shipment,
+                  "envelopes": lg.envelopes(a.shipment)})
 
 
 def cmd_tamper(a) -> int:
@@ -118,7 +144,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ts", type=int); p.set_defaults(fn=cmd_sign_challenge)
     p = sub.add_parser("verify"); dev(p); p.set_defaults(fn=cmd_verify)
     p = sub.add_parser("scenario"); p.add_argument("file"); p.add_argument("--device")
+    p.add_argument("--end-at", help="rebase the timeline so the logger stops at this time "
+                   "(ISO 8601 or 'now'); the scenario files use fixed demo dates")
     p.set_defaults(fn=cmd_scenario)
+    p = sub.add_parser("register"); dev(p, False); p.add_argument("--url", required=True)
+    p.add_argument("--password", help="portal password (default: $DASHBOARD_PASSWORD)")
+    p.set_defaults(fn=cmd_register)
     p = sub.add_parser("upload"); dev(p); p.add_argument("--url", required=True)
     p.set_defaults(fn=cmd_upload)
     p = sub.add_parser("tamper"); dev(p); p.add_argument("--seq", type=int, required=True)

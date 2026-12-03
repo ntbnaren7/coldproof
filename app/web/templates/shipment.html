@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, state_chip, lane_label, country, result_chip %}
+{% from "_macros.html" import icon, state_chip, lane_label, country, result_chip, check_chip %}
 {% block title %}{{ s.id }} · ColdProof{% endblock %}
 {% block content %}
 <div class="crumbs"><a href="/shipments">Shipments</a> / <span class="mono">{{ s.id }}</span></div>
@@ -64,8 +64,63 @@
 </div>
 
 <div class="card section">
-  <div class="card-head"><div><h2>Temperature evidence</h2><p>Signed, hash-chained logger readings against the agreed range, split by leg.</p></div></div>
-  <div class="empty"><strong>No logger readings yet</strong>The chart appears when the logger uploads its signed chain after dispatch.</div>
+  <div class="card-head"><div><h2>Temperature evidence</h2><p>Signed, hash-chained logger readings{% if range_mC %} against the agreed range{% endif %}, split at the scans.</p></div>
+    {% for d in devices %}<span class="chip">{{ icon('chain') }}<span class="mono">{{ d.device_id }}</span>&nbsp;· {{ d.position }} · {{ d.records }} records{% if d.status != 'active' %} · {{ d.status }}{% endif %}</span>{% endfor %}</div>
+  {% if devices and readings_total %}
+  <div class="card-body">
+    <div class="evidence-stats" id="temp-stats" aria-live="polite"></div>
+    <div class="chart-box tall"><canvas id="temp-chart" data-shipment="{{ s.id }}" role="img"
+         aria-label="Logger temperature over time for {{ s.id }}"></canvas></div>
+    <p class="muted chart-note" id="temp-note">{% if not range_mC %}The agreed range is drawn once terms are frozen; no range is assumed before that.{% endif %}</p>
+    <details class="table-toggle" id="temp-table-toggle"><summary>Readings table</summary><div class="table-wrap" id="temp-table"></div></details>
+  </div>
+  {% elif devices %}
+  <div class="empty"><strong>No logger readings yet</strong>Logger <span class="mono">{{ devices[0].device_id }}</span> is paired. The chart appears when it uploads its signed chain.</div>
+  {% else %}
+  <div class="empty"><strong>No logger paired</strong>The exporter pairs a registered logger before dispatch.</div>
+  {% endif %}
+</div>
+
+<div class="card section">
+  <div class="card-head">
+    <div><h2>Verification</h2>
+      <p>{% if matches_stored %}Same result as the stored final run: the evidence has not changed since.{% elif report.final %}Recomputed now from the signed records; the stored final run below is the one that counts.{% else %}Preview: re-checked from the signed records on every page load. The final run happens at delivery.{% endif %}
+         Rules <span class="mono">{{ report.rules_version }}</span>, input hash <span class="mono" title="{{ report.input_hash }}">{{ report.input_hash | short(12) }}…</span></p></div>
+    {{ check_chip(report.verdict) }}
+  </div>
+  {% if latest_verification %}
+  <div class="card-body" style="padding-bottom:0">
+    <p class="muted" style="margin:0">Stored run <span class="mono">{{ latest_verification.id }}</span> at {{ latest_verification.at.strftime('%Y-%m-%d %H:%M:%S') }} UTC: {{ check_chip(latest_verification.verdict) }}</p>
+  </div>
+  {% endif %}
+  <div class="grid g-2 verify-grid">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Check</th><th>Result</th></tr></thead>
+        <tbody>
+        {% for key, label in checks.items() %}
+          <tr><td>{{ label }}</td><td>{{ check_chip(report.checks[key]) }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="findings">
+      <h3>Findings</h3>
+      {% set shown = report.findings[:30] %}
+      {% if shown %}
+      <ul class="finding-list">
+        {% for f in shown %}
+        <li>{{ check_chip(f.severity) }}<div><div>{{ f.detail }}</div>
+          <div class="muted mono small">{{ checks[f.check] }}{% if f.device_id %} · {{ f.device_id }}{% endif %}{% if f.seq is not none %} · seq {{ f.seq }}{% endif %}</div></div></li>
+        {% endfor %}
+      </ul>
+      {% if report.findings | length > 30 %}<p class="muted small">{{ report.findings | length - 30 }} more not shown.</p>{% endif %}
+      {% else %}
+      <p class="muted">None. Every record is signed by the paired logger, linked from genesis and matches the ledger.</p>
+      {% endif %}
+      {% if report.gaps %}<p class="muted small">{{ report.gaps | length }} gap(s) handed to the terms' gap rule.</p>{% endif %}
+    </div>
+  </div>
 </div>
 
 <div class="card section">
@@ -95,4 +150,10 @@
   <div class="card-head"><div><h2>Audit trail</h2><p>Entries from the hash-chained ledger for this shipment.</p></div><a href="/audit">Full ledger</a></div>
   {% include "partials/audit_table.html" %}
 </div>
+{% endblock %}
+{% block scripts %}
+{% if devices and readings_total %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
+<script src="/static/temp_chart.js" defer></script>
+{% endif %}
 {% endblock %}
