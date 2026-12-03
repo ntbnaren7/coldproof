@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, state_chip, lane_label, country, result_chip %}
+{% block title %}{{ s.id }} · ColdProof{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/shipments">Shipments</a> / <span class="mono">{{ s.id }}</span></div>
+<div class="page-head">
+  <div>
+    <h1 class="mono" style="font-size:18px">{{ s.id }}</h1>
+    <p>{{ s.exporter_name }} → {{ s.importer_name }}{% if s.origin_iata %} · {{ lane_label(s.origin_iata, s.dest_iata) }} · {{ product_names.get(s.product, s.product) }}{% endif %}</p>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center">
+    {% if s.is_demo %}<span class="chip info" title="Admins may simulate scan locations on this shipment; such scans are labelled">{{ icon('shield') }}Demo shipment</span>{% endif %}
+    {{ state_chip(s.state) }}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><h2>Life cycle</h2>
+    {% if s.state in ('MANUAL_REVIEW', 'CANCELLED') %}<span class="muted">Off the main path: {{ s.state.replace('_',' ').title() }}</span>{% endif %}</div>
+  <div class="card-body">
+    {% set idx = main_path.index(s.state) if s.state in main_path else -1 %}
+    <div class="stepper" role="list">
+      {% for st in main_path %}
+      <div role="listitem" class="step {{ 'done' if loop.index0 < idx else ('current' if loop.index0 == idx else '') }}"
+           {% if loop.index0 == idx %}aria-current="step"{% endif %}>
+        <span class="pip"></span>{{ st.replace('_', ' ').title() }}</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="grid g-2 section">
+  <div class="card">
+    <div class="card-head"><h2>Agreement</h2></div>
+    <div class="card-body">
+      <dl class="kv">
+        <dt>Goods value</dt><dd class="num">{{ s.goods_value_minor | money(s.currency) }}</dd>
+        <dt>Deposit</dt><dd>{% if s.deposit_pct_bp is not none %}{{ s.deposit_pct_bp / 100 }}%{% else %}<span class="muted">set by terms</span>{% endif %}</dd>
+        <dt>Terms hash</dt><dd class="mono">{% if s.terms_hash %}<span title="{{ s.terms_hash }}">{{ s.terms_hash | short(24) }}…</span>{% else %}<span class="muted">not frozen yet</span>{% endif %}</dd>
+        <dt>AWB</dt><dd class="mono">{{ s.awb_number or '—' }}</dd>
+        <dt>Trust level</dt><dd>{{ s.trust_level }} <span class="muted">(device-signed log)</span></dd>
+        <dt>Lane</dt><dd>{% if s.origin_country %}{{ country(s.origin_country) }} → {{ country(s.dest_country) }}
+          {% if s.payments_enabled %}<span class="chip good">{{ icon('check') }}Payments enabled</span>{% else %}<span class="chip">Evidence only</span>{% endif %}{% else %}—{% endif %}</dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><h2>Scan plan</h2><p>Four live scans split the trip into three legs. Each must happen at a verified place.</p></div></div>
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>Scan</th><th>By</th><th>Verified place</th></tr></thead>
+      <tbody>
+      {% for kind, party in [('dispatch','Exporter'),('handover','Forwarder'),('collection','Importer'),('delivery','Importer')] %}
+        <tr><td class="nowrap">{{ kind.title() }}</td><td>{{ party }}</td>
+          <td>{% if expected[kind] %}{% for p in expected[kind] %}<div>{{ p.name }}</div>{% endfor %}
+              {% elif kind in ('handover','collection') and not s.awb_number %}<span class="muted">resolved from the AWB airline at handover</span>
+              {% else %}<span class="chip warn">{{ icon('alert') }}None: scan will be flagged</span>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+
+<div class="card section">
+  <div class="card-head"><div><h2>Temperature evidence</h2><p>Signed, hash-chained logger readings against the agreed range, split by leg.</p></div></div>
+  <div class="empty"><strong>No logger readings yet</strong>The chart appears when the logger uploads its signed chain after dispatch.</div>
+</div>
+
+<div class="card section">
+  <div class="card-head"><div><h2>Scans</h2><p>Server-timed, logger-bound, with location integrity signals.</p></div></div>
+  {% if checkpoints %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Scan</th><th>By</th><th>Server time</th><th>Location</th><th>Integrity</th><th>Chain head</th></tr></thead>
+    <tbody>
+    {% for c in checkpoints %}
+      <tr><td>{{ c.kind.title() }}</td><td>{{ c.party }}</td>
+        <td class="num nowrap">{{ c.server_received_at.strftime('%Y-%m-%d %H:%M:%S') }} UTC</td>
+        <td>{% if c.geofence_json %}{{ result_chip(c.geofence_json.result) }} <span class="muted">{{ c.geofence_json.distance_m }} m</span>{% else %}<span class="muted">—</span>{% endif %}
+            {% if c.location_source == 'simulated' %}<span class="chip info">Simulated location</span>{% endif %}</td>
+        <td>{% if c.integrity_json %}{{ result_chip(c.integrity_json.result) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="mono">{{ c.chain_head | short(12) }}…</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="empty"><strong>No scans yet</strong>The dispatch scan opens the exporter's leg.</div>
+  {% endif %}
+</div>
+
+<div class="card section">
+  <div class="card-head"><div><h2>Audit trail</h2><p>Entries from the hash-chained ledger for this shipment.</p></div><a href="/audit">Full ledger</a></div>
+  {% include "partials/audit_table.html" %}
+</div>
+{% endblock %}

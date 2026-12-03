@@ -1,0 +1,267 @@
+"""Server-rendered portal pages (Jinja2 + HTMX) and the small JSON APIs they call.
+
+Read-only views over real data. Every query is parameterised; filter values are validated
+against known codes before use.
+"""
+
+from collections import Counter
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
+
+from app import audit, db, geo, reference
+from app.config import settings
+from app.state_machine import SHIPMENT_STATES
+
+TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+router = APIRouter()
+
+COUNTRY_NAMES = {"IN": "India", "AE": "United Arab Emirates", "NL": "Netherlands",
+                 "GB": "United Kingdom", "US": "United States", "KE": "Kenya"}
+PRODUCT_NAMES = {"chilled_seafood": "Chilled seafood", "cut_flowers": "Cut flowers",
+                 "fresh_produce": "Fresh produce"}
+MAIN_PATH = ["DRAFT", "TERMS_PROPOSED", "TERMS_APPROVED", "QUOTED", "ACCEPTED", "DEPOSIT_PAID",
+             "IN_EXPORTER_LEG", "IN_CARRIER_LEG", "IN_IMPORTER_LEG", "DELIVERED", "VERIFIED",
+             "IN_REVIEW_WINDOW", "FINALISED", "SETTLED"]
+IN_TRANSIT = {"IN_EXPORTER_LEG", "IN_CARRIER_LEG", "IN_IMPORTER_LEG"}
+
+
+def get_conn() -> Iterator[psycopg.Connection]:
+    with db.connect() as conn:
+        yield conn
+
+
+def money(minor: int | None, currency: str | None) -> str:
+    if minor is None:
+        return "—"
+    sym = {"usd": "$", "eur": "€", "gbp": "£", "aed": "AED "}.get((currency or "").lower(),
+                                                                  (currency or "").upper() + " ")
+    return f"{sym}{minor // 100:,}.{minor % 100:02d}"
+
+
+def duration(seconds: int | None) -> str:
+    if seconds is None:
+        return "—"
+    h, m = divmod(seconds // 60, 60)
+    return f"{h}h {m:02d}m"
+
+
+TEMPLATES.env.filters["money"] = money
+TEMPLATES.env.filters["duration"] = duration
+TEMPLATES.env.filters["short"] = lambda h, n=10: (h or "")[:n]
+TEMPLATES.env.globals.update(country_names=COUNTRY_NAMES, product_names=PRODUCT_NAMES,
+                             demo_mode=lambda: settings.demo_mode)
+
+
+def render(request: Request, name: str, **ctx: Any) -> HTMLResponse:
+    return TEMPLATES.TemplateResponse(request, name, ctx)
+
+
+# --- queries ----------------------------------------------------------------------------------
+
+def _lanes(conn) -> list[dict]:
+    return conn.execute(
+        "SELECT l.*, o.city AS origin_city, d.city AS dest_city, r.min_block_s, r.typical_block_s,"
+        " r.max_block_s, r.verified AS route_verified, r.source AS route_source,"
+        " r.operators_json, (SELECT count(*) FROM shipments s WHERE s.lane_id = l.id) AS shipments"
+        " FROM lanes l JOIN airports o ON o.iata = l.origin_iata"
+        " JOIN airports d ON d.iata = l.dest_iata"
+        " LEFT JOIN routes r ON r.origin_iata = l.origin_iata AND r.dest_iata = l.dest_iata"
+        " ORDER BY l.payments_enabled DESC, l.origin_country, l.id").fetchall()
+
+
+def _shipments(conn, origin: str | None, dest: str | None, lane: str | None,
+               state: str | None) -> list[dict]:
+    where, args = [], []
+    if origin:
+        where.append("l.origin_country = %s"); args.append(origin)
+    if dest:
+        where.append("l.dest_country = %s"); args.append(dest)
+    if lane:
+        where.append("s.lane_id = %s"); args.append(lane)
+    if state:
+        where.append("s.state = %s"); args.append(state)
+    sql = ("SELECT s.*, e.name AS exporter_name, i.name AS importer_name, l.origin_country,"
+           " l.dest_country, l.product, l.payments_enabled"
+           " FROM shipments s JOIN exporters e ON e.id = s.exporter_id"
+           " JOIN importers i ON i.id = s.importer_id LEFT JOIN lanes l ON l.id = s.lane_id")
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    return conn.execute(sql + " ORDER BY s.created_at DESC LIMIT 200", args).fetchall()
+
+
+def _filters(conn) -> dict[str, list]:
+    lanes = conn.execute("SELECT id, origin_iata, dest_iata, origin_country, dest_country"
+                         " FROM lanes ORDER BY id").fetchall()
+    return {"origins": sorted({l["origin_country"] for l in lanes}),
+            "dests": sorted({l["dest_country"] for l in lanes}),
+            "lanes": lanes, "states": SHIPMENT_STATES}
+
+
+def _check_filter(value: str | None, allowed: list[str]) -> str | None:
+    if value in (None, ""):
+        return None
+    if value not in allowed:
+        raise HTTPException(400, "unknown filter value")
+    return value
+
+
+# --- pages ------------------------------------------------------------------------------------
+
+@router.get("/", response_class=HTMLResponse)
+def dashboard(request: Request, conn=Depends(get_conn)):
+    rows = _shipments(conn, None, None, None, None)
+    states = Counter(r["state"] for r in rows)
+    chain = audit.verify_chain(conn)
+    places = conn.execute("SELECT count(*) FILTER (WHERE verified_at IS NOT NULL) AS verified,"
+                          " count(*) AS total FROM places").fetchone()
+    return render(request, "dashboard.html", active="dashboard", shipments=rows,
+                  filters=_filters(conn), lanes=_lanes(conn), chain=chain, places=places,
+                  kpi={"total": len(rows),
+                       "in_transit": sum(states[s] for s in IN_TRANSIT),
+                       "review": states["MANUAL_REVIEW"], "settled": states["SETTLED"]},
+                  sel={})
+
+
+@router.get("/ui/shipments", response_class=HTMLResponse)
+def shipments_partial(request: Request, origin: str | None = None, dest: str | None = None,
+                      lane: str | None = None, state: str | None = None, conn=Depends(get_conn)):
+    f = _filters(conn)
+    origin = _check_filter(origin, f["origins"])
+    dest = _check_filter(dest, f["dests"])
+    lane = _check_filter(lane, [l["id"] for l in f["lanes"]])
+    state = _check_filter(state, f["states"])
+    return render(request, "partials/shipments_table.html",
+                  shipments=_shipments(conn, origin, dest, lane, state))
+
+
+@router.get("/shipments", response_class=HTMLResponse)
+def shipments_page(request: Request, origin: str | None = None, dest: str | None = None,
+                   lane: str | None = None, state: str | None = None, conn=Depends(get_conn)):
+    f = _filters(conn)
+    sel = {"origin": _check_filter(origin, f["origins"]), "dest": _check_filter(dest, f["dests"]),
+           "lane": _check_filter(lane, [l["id"] for l in f["lanes"]]),
+           "state": _check_filter(state, f["states"])}
+    return render(request, "shipments.html", active="shipments", filters=f, sel=sel,
+                  shipments=_shipments(conn, sel["origin"], sel["dest"], sel["lane"],
+                                       sel["state"]))
+
+
+@router.get("/shipments/{sid}", response_class=HTMLResponse)
+def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
+    rows = conn.execute(
+        "SELECT s.*, e.name AS exporter_name, i.name AS importer_name, l.origin_country,"
+        " l.dest_country, l.product, l.payments_enabled, t.canonical_hash AS terms_hash"
+        " FROM shipments s JOIN exporters e ON e.id = s.exporter_id"
+        " JOIN importers i ON i.id = s.importer_id LEFT JOIN lanes l ON l.id = s.lane_id"
+        " LEFT JOIN terms t ON t.id = s.terms_id WHERE s.id = %s", (sid,)).fetchall()
+    if not rows:
+        raise HTTPException(404, "shipment not found")
+    s = rows[0]
+    checkpoints = conn.execute("SELECT c.*, u.party FROM checkpoints c JOIN users u"
+                               " ON u.id = c.user_id WHERE c.shipment_id = %s"
+                               " ORDER BY c.chain_seq", (sid,)).fetchall()
+    entries = conn.execute("SELECT * FROM audit_log WHERE shipment_id = %s ORDER BY seq DESC"
+                           " LIMIT 100", (sid,)).fetchall()
+    expected = {k: reference.expected_places(conn, s, k) for k in
+                ("dispatch", "handover", "collection", "delivery")}
+    return render(request, "shipment.html", active="shipments", s=s, checkpoints=checkpoints,
+                  entries=entries, expected=expected, main_path=MAIN_PATH)
+
+
+@router.get("/lanes", response_class=HTMLResponse)
+def lanes_page(request: Request, conn=Depends(get_conn)):
+    airports = conn.execute("SELECT * FROM airports ORDER BY iata").fetchall()
+    return render(request, "lanes.html", active="lanes", lanes=_lanes(conn), airports=airports)
+
+
+@router.get("/places", response_class=HTMLResponse)
+def places_page(request: Request, conn=Depends(get_conn)):
+    places = conn.execute("SELECT p.*, a.country AS airport_country FROM places p"
+                          " LEFT JOIN airports a ON a.iata = p.airport_iata"
+                          " ORDER BY p.verified_at IS NULL, p.kind, p.id").fetchall()
+    shipments = conn.execute("SELECT id, origin_iata, dest_iata, awb_number FROM shipments"
+                             " WHERE lane_id IS NOT NULL ORDER BY created_at").fetchall()
+    return render(request, "places.html", active="places", places=places, shipments=shipments)
+
+
+@router.get("/audit", response_class=HTMLResponse)
+def audit_page(request: Request, before: int | None = Query(None, ge=1), conn=Depends(get_conn)):
+    chain = audit.verify_chain(conn)
+    return render(request, "audit.html", active="audit", chain=chain,
+                  entries=_audit_rows(conn, before), paginate=True)
+
+
+@router.get("/ui/audit", response_class=HTMLResponse)
+def audit_partial(request: Request, before: int = Query(..., ge=1), conn=Depends(get_conn)):
+    return render(request, "partials/audit_rows.html", entries=_audit_rows(conn, before),
+                  paginate=True)
+
+
+def _audit_rows(conn, before: int | None) -> list[dict]:
+    if before:
+        return conn.execute("SELECT * FROM audit_log WHERE seq < %s ORDER BY seq DESC LIMIT 50",
+                            (before,)).fetchall()
+    return conn.execute("SELECT * FROM audit_log ORDER BY seq DESC LIMIT 50").fetchall()
+
+
+# --- JSON for the maps / charts ------------------------------------------------------------
+
+@router.get("/api/network")
+def network(conn=Depends(get_conn)) -> dict:
+    airports = conn.execute("SELECT iata, name, city, country, lat_e7, lng_e7 FROM airports"
+                            " ORDER BY iata").fetchall()
+    return {"airports": airports,
+            "lanes": [{k: l[k] for k in ("id", "origin_iata", "dest_iata", "origin_country",
+                                         "dest_country", "product", "payments_enabled",
+                                         "min_block_s", "typical_block_s", "max_block_s",
+                                         "route_verified")} for l in _lanes(conn)]}
+
+
+@router.get("/api/places")
+def places_geojson(conn=Depends(get_conn)) -> dict:
+    rows = conn.execute("SELECT * FROM places ORDER BY id").fetchall()
+    return {"type": "FeatureCollection", "features": [{
+        "type": "Feature", "geometry": p["polygon_geojson"],
+        "properties": {"id": p["id"], "name": p["name"], "kind": p["kind"],
+                       "airport": p["airport_iata"], "buffer_m": p["buffer_m"],
+                       "verified": p["verified_at"] is not None,
+                       "source_ref": p["source_ref"], "airlines": p["airline_prefixes"]},
+    } for p in rows]}
+
+
+class GeofenceProbe(BaseModel):
+    # Exactly one of: a shipment's scan plan (shipment_id + kind [+ awb]) or one place (place_id).
+    shipment_id: str | None = None
+    place_id: str | None = Field(None, max_length=64)
+    kind: str = Field("handover", pattern="^(dispatch|handover|collection|delivery)$")
+    lat_e7: int = Field(ge=-900_000_000, le=900_000_000)
+    lng_e7: int = Field(ge=-1_800_000_000, le=1_800_000_000)
+    accuracy_m: int = Field(ge=0, le=5000)
+    awb: str | None = Field(None, max_length=20)
+
+
+@router.post("/api/geofence/check")
+def geofence_check(probe: GeofenceProbe, conn=Depends(get_conn)) -> dict:
+    """Read-only probe for the Places page: what would the geofence decide for this fix?"""
+    if (probe.shipment_id is None) == (probe.place_id is None):
+        raise HTTPException(422, "give exactly one of shipment_id or place_id")
+    if probe.place_id is not None:
+        place = conn.execute("SELECT * FROM places WHERE id = %s", (probe.place_id,)).fetchone()
+        if place is None:
+            raise HTTPException(404, "place not found")
+        # Same rule as live scans: an unverified place is never used, so the result is a flag.
+        places = [place] if place["verified_at"] is not None else []
+    else:
+        s = conn.execute("SELECT * FROM shipments WHERE id = %s", (probe.shipment_id,)).fetchone()
+        if s is None:
+            raise HTTPException(404, "shipment not found")
+        places = reference.expected_places(conn, s, probe.kind, probe.awb)
+    r = geo.check(probe.lat_e7, probe.lng_e7, probe.accuracy_m, places)
+    return {**r.as_dict(), "expected_places": [p["id"] for p in places]}

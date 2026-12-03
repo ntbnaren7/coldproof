@@ -1,0 +1,22 @@
+{% for e in entries %}
+<tr>
+  <td class="r num mono">{{ e.seq }}</td>
+  <td class="num nowrap">{{ e.at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+  <td class="mono">{{ e.actor }}</td>
+  <td class="mono nowrap">{{ e.action }}</td>
+  <td style="font-size:12.5px">
+    {% set p = e.payload_json %}
+    {% if p.get('from') and p.get('to') %}{{ p['from'].replace('_',' ').title() }} → {{ p['to'].replace('_',' ').title() }}
+    {% elif p.get('reason') %}<span class="muted">{{ p['reason'] }}</span>
+    {% elif e.shipment_id %}<a class="mono" href="/shipments/{{ e.shipment_id }}">{{ e.shipment_id }}</a>
+    {% else %}<span class="muted">—</span>{% endif %}
+  </td>
+  <td class="mono"><span title="hash {{ e.hash }}&#10;prev {{ e.prev_hash }}">{{ e.hash | short(10) }}</span>
+    <span class="hash-link">← {{ e.prev_hash | short(6) }}</span></td>
+</tr>
+{% endfor %}
+{% if paginate and entries | length == 50 %}
+<tr id="more-row"><td colspan="6" style="text-align:center">
+  <button class="btn" hx-get="/ui/audit?before={{ entries[-1].seq }}" hx-target="#more-row" hx-swap="outerHTML">Load older entries</button>
+</td></tr>
+{% endif %}

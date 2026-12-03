@@ -1,0 +1,27 @@
+{% from "_macros.html" import state_chip, lane_label, country %}
+{% if shipments %}
+<div class="table-wrap">
+<table>
+  <thead><tr>
+    <th>Shipment</th><th>Lane</th><th>Exporter → Importer</th><th class="r">Goods value</th><th>State</th>
+  </tr></thead>
+  <tbody>
+  {% for s in shipments %}
+    <tr>
+      <td class="nowrap"><a class="mono" href="/shipments/{{ s.id }}">{{ s.id }}</a>
+        {% if s.is_demo %}<span class="chip" title="Demo shipment: simulated locations allowed for admins">Demo</span>{% endif %}</td>
+      <td>{% if s.origin_iata %}{{ lane_label(s.origin_iata, s.dest_iata) }}
+          <div class="muted" style="font-size:12px">{{ product_names.get(s.product, s.product) }}</div>
+          {% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{{ s.exporter_name }} {% if s.origin_country %}{{ country(s.origin_country) }}{% endif %}
+          <div class="muted" style="font-size:12px">→ {{ s.importer_name }} {% if s.dest_country %}{{ country(s.dest_country) }}{% endif %}</div></td>
+      <td class="r num nowrap">{{ s.goods_value_minor | money(s.currency) }}</td>
+      <td>{{ state_chip(s.state) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="empty"><strong>No shipments match these filters</strong>Clear a filter to see more.</div>
+{% endif %}

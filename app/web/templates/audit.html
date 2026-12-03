@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Audit ledger · ColdProof{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Audit ledger</h1>
+    <p>Every action, state change and rejected attempt, in one append-only chain. Each entry commits to the one before it,
+       so editing, deleting or reordering any row breaks verification, including edits made directly in the database.</p>
+  </div>
+</div>
+{% if chain.ok %}
+<div class="banner good">{{ icon('shield') }}<div><strong>Chain verified</strong> · {{ chain.entries }} entries recomputed from genesis ·
+  head <span class="mono" title="{{ chain.head }}">{{ chain.head | short(20) }}…</span></div></div>
+{% else %}
+<div class="banner crit">{{ icon('alert') }}<div><strong>Chain broken at entry #{{ chain.bad_seq }}</strong> · {{ chain.reason }}.
+  Billing must stop until this is explained.</div></div>
+{% endif %}
+<div class="card">
+  {% include "partials/audit_table.html" %}
+</div>
+{% endblock %}

@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, result_chip %}
+{% block title %}Geofence · ColdProof{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" defer></script>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Geofence</h1>
+    <p>Where each scan must physically happen. Footprints come from OpenStreetMap way ids; nothing is drawn by hand.
+       Tap the map to test what the geofence would decide for a scan at that spot.</p>
+  </div>
+</div>
+
+<div class="grid g-main">
+  <div class="card">
+    <div class="card-head">
+      <div class="legend">
+        <span><i class="box" style="border-color:var(--accent);background:var(--accent-wash)"></i>Verified place</span>
+        <span><i class="box dash" style="border-color:var(--ink-3);border-style:dashed"></i>Unverified (never used)</span>
+      </div>
+      <select id="place-jump" aria-label="Jump to place">
+        {% for p in places %}<option value="{{ p.id }}" {% if p.id == 'plc_cok_cargo' %}selected{% endif %}>{{ p.airport_iata or ('Premises') }} · {{ p.name.split(' — ')[-1] if p.airport_iata else p.name.split(',')[0] }}</option>{% endfor %}
+      </select>
+    </div>
+    <div id="place-map" class="map tall" role="application" aria-label="Geofence map; tap to test a location"></div>
+  </div>
+
+  <div class="grid" style="align-content:start">
+    <div class="card">
+      <div class="card-head"><div><h2>Test a scan location</h2><p>Read-only probe using the same decision code as a live scan. "Selected place" tests any footprint; "scan plan" shows what a real shipment would accept.</p></div></div>
+      <div class="card-body probe">
+        <div class="filters">
+          <label>Check against
+            <select id="probe-mode">
+              <option value="place" selected>Selected place (map list)</option>
+              <option value="shipment">A shipment's scan plan</option>
+            </select></label>
+          <label data-mode="shipment">Shipment
+            <select id="probe-shipment">{% for s in shipments %}<option value="{{ s.id }}">{{ s.id }} ({{ s.origin_iata }}→{{ s.dest_iata }})</option>{% endfor %}</select></label>
+          <label data-mode="shipment">Scan
+            <select id="probe-kind">
+              <option value="dispatch">Dispatch (exporter)</option>
+              <option value="handover" selected>Handover (forwarder)</option>
+              <option value="collection">Collection (importer)</option>
+              <option value="delivery">Delivery (importer)</option>
+            </select></label>
+          <label data-mode="shipment">AWB
+            <input id="probe-awb" type="text" value="176-12345675" size="13" class="mono" autocomplete="off"></label>
+          <label>GPS accuracy <span id="acc-val" class="num">20 m</span>
+            <input id="probe-acc" type="range" min="5" max="150" value="20" step="5"></label>
+        </div>
+        <div id="probe-result" class="probe-result" aria-live="polite">
+          <span class="muted">Tap the map to place a GPS fix.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><h2>Why a faked GPS fix is not enough</h2><p>The geofence is one signal of many.</p></div></div>
+      <div class="card-body" style="font-size:13px">
+        <ol style="margin:0;padding-left:18px;display:grid;gap:6px">
+          <li><strong>Live trace, not a point.</strong> Several fixes over 5+ seconds; identical coordinates and accuracy (mock-location apps) are flagged.</li>
+          <li><strong>Fresh and self-consistent.</strong> Old traces replayed later fail; jumps beyond the reported accuracy are flagged.</li>
+          <li><strong>Physically possible.</strong> Time since the previous scan must cover the road distance.</li>
+          <li><strong>Network agrees.</strong> The network's country must match the place's country.</li>
+          <li><strong>The logger was there.</strong> A one-time server code is signed into the logger's own chain.</li>
+          <li><strong>The airline agrees.</strong> Handover and collection must match the airline's own acceptance and delivery events for the AWB.</li>
+          <li><strong>Simulation is locked.</strong> Simulated locations exist only on demo servers, only for admins, only on demo shipments, and are labelled. The database refuses them anywhere else.</li>
+        </ol>
+        <p class="muted" style="margin:10px 0 0">Any flag sends the shipment to manual review. No location signal can create a discount or a claim on its own.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card section">
+  <div class="card-head"><h2>Places</h2><p class="muted" style="margin:0">{{ places | selectattr('verified_at') | list | length }} verified of {{ places | length }}</p></div>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Place</th><th>Role</th><th>Airlines</th><th class="r">Margin</th><th>Source</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for p in places %}
+    <tr>
+      <td><a href="#" data-place="{{ p.id }}">{{ p.name }}</a><div class="muted" style="font-size:12px;max-width:440px">{{ p.notes }}</div></td>
+      <td class="nowrap">{{ {'cargo_terminal':'Cargo terminal','packhouse':'Packhouse','importer_store':'Cold store'}[p.kind] }}{% if p.direction %}<div class="muted" style="font-size:12px">{{ p.direction }}</div>{% endif %}</td>
+      <td class="mono">{{ (p.airline_prefixes or ['all']) | join(', ') }}</td>
+      <td class="r num">{{ p.buffer_m }} m</td>
+      <td class="mono" style="font-size:12px">{% for ref in p.source_ref.split(',') %}<div><a href="https://www.openstreetmap.org/{{ ref }}" target="_blank" rel="noopener">osm {{ ref }}</a></div>{% endfor %}</td>
+      <td>{% if p.verified_at %}<span class="chip good">{{ icon('check') }}Verified</span>{% else %}<span class="chip warn">{{ icon('alert') }}Unverified</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/places.js" defer></script>{% endblock %}

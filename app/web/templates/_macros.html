@@ -1,0 +1,44 @@
+{# Inline SVG icons (stroke, 24 grid) and small UI pieces. #}
+{% macro icon(name, size=16) -%}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+     stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == 'grid' -%}<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+{%- elif name == 'box' -%}<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>
+{%- elif name == 'route' -%}<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"/>
+{%- elif name == 'pin' -%}<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/>
+{%- elif name == 'chain' -%}<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>
+{%- elif name == 'check' -%}<path d="M20 6 9 17l-5-5"/>
+{%- elif name == 'alert' -%}<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>
+{%- elif name == 'x' -%}<path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+{%- elif name == 'clock' -%}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+{%- elif name == 'truck' -%}<path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/>
+{%- elif name == 'shield' -%}<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/>
+{%- elif name == 'dot' -%}<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>
+{%- elif name == 'sun' -%}<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+{%- elif name == 'snow' -%}<path d="M12 2v20M4.9 7l14.2 10M4.9 17 19.1 7"/><path d="m9 4 3 2 3-2M9 20l3-2 3 2"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+
+{% macro state_chip(state) -%}
+{%- set tone = {
+  'MANUAL_REVIEW': 'warn', 'CANCELLED': 'crit', 'SETTLED': 'good', 'FINALISED': 'good',
+  'IN_EXPORTER_LEG': 'info', 'IN_CARRIER_LEG': 'info', 'IN_IMPORTER_LEG': 'info',
+  'DELIVERED': 'info', 'VERIFIED': 'info', 'IN_REVIEW_WINDOW': 'info'}.get(state, '') -%}
+{%- set ic = {'warn': 'alert', 'crit': 'x', 'good': 'check', 'info': 'truck'}.get(tone, 'clock') -%}
+<span class="chip {{ tone }}">{{ icon(ic) }}{{ state.replace('_', ' ').title() }}</span>
+{%- endmacro %}
+
+{% macro result_chip(result, label=None) -%}
+{%- set m = {'pass': ('good', 'check', 'Pass'), 'flag': ('warn', 'alert', 'Flag'),
+             'fail': ('crit', 'x', 'Fail')}[result] -%}
+<span class="chip {{ m[0] }}">{{ icon(m[1]) }}{{ label or m[2] }}</span>
+{%- endmacro %}
+
+{% macro lane_label(origin_iata, dest_iata) -%}
+<span class="mono nowrap">{{ origin_iata }} → {{ dest_iata }}</span>
+{%- endmacro %}
+
+{% macro country(code) -%}
+<span class="code-pill" title="{{ country_names.get(code, code) }}">{{ code }}</span>
+{%- endmacro %}

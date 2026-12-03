@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, lane_label, country %}
+{% block title %}Dashboard · ColdProof{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" defer></script>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p>Shipments across every lane, the integrity of the evidence ledger, and where scans can be verified.</p>
+  </div>
+</div>
+
+<div class="grid g-4">
+  <div class="card stat"><div class="label">Shipments</div><div class="value num">{{ kpi.total }}</div>
+    <div class="sub">{{ lanes | selectattr('shipments') | list | length }} of {{ lanes | length }} lanes active</div></div>
+  <div class="card stat"><div class="label">In transit</div><div class="value num">{{ kpi.in_transit }}</div>
+    <div class="sub">between dispatch and delivery scans</div></div>
+  <div class="card stat"><div class="label">Manual review</div><div class="value num">{{ kpi.review }}</div>
+    <div class="sub">a check failed: nothing billed</div></div>
+  <div class="card stat"><div class="label">Settled</div><div class="value num">{{ kpi.settled }}</div>
+    <div class="sub">balance invoice paid</div></div>
+</div>
+
+<div class="grid g-main section">
+  <div class="card">
+    <div class="card-head">
+      <div><h2>Shipments</h2><p>Filter by trade lane or country. Only India-origin lanes take payments in this build.</p></div>
+      {% set push_url = 'false' %}{% include "partials/filters.html" %}
+    </div>
+    <div id="shipments-table">{% include "partials/shipments_table.html" %}</div>
+  </div>
+
+  <div class="grid" style="align-content:start">
+    <div class="card">
+      <div class="card-head"><h2>Ledger integrity</h2><a href="/audit">Open ledger</a></div>
+      <div class="card-body">
+        {% if chain.ok %}
+          <div class="chip good">{{ icon('check') }}Hash chain verified</div>
+        {% else %}
+          <div class="chip crit">{{ icon('x') }}Chain broken at #{{ chain.bad_seq }}</div>
+        {% endif %}
+        <dl class="kv" style="margin-top:12px">
+          <dt>Entries</dt><dd class="num">{{ chain.entries }}</dd>
+          <dt>Head</dt><dd class="mono" title="{{ chain.head }}">{{ chain.head | short(16) }}…</dd>
+        </dl>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Geofence coverage</h2><a href="/places">Open map</a></div>
+      <div class="card-body">
+        <div class="stat" style="padding:0"><div class="value num">{{ places.verified }}<span class="muted" style="font-size:15px"> / {{ places.total }}</span></div>
+          <div class="sub">places verified from a traceable source</div></div>
+        <p class="muted" style="margin:10px 0 0;font-size:12.5px">Unverified places are never used. A scan with no verified place is flagged for review.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card section">
+  <div class="card-head">
+    <div><h2>Trade lanes</h2><p>Air routes we can evidence today. Solid lines take card payments; dashed lines are evidence-only.</p></div>
+    <div class="legend"><span><i style="border-color:var(--accent)"></i>Payments enabled</span><span><i class="dash" style="border-color:var(--ink-3)"></i>Evidence only</span></div>
+  </div>
+  <div id="lane-map" class="map" role="img" aria-label="Map of trade lanes"></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Lane</th><th>Product</th><th>Route</th><th class="r">Shipments</th><th>Payments</th></tr></thead>
+      <tbody>
+      {% for l in lanes %}
+      <tr>
+        <td>{{ lane_label(l.origin_iata, l.dest_iata) }} <span class="muted">{{ l.origin_city }} → {{ l.dest_city }}</span></td>
+        <td>{{ product_names.get(l.product, l.product) }}</td>
+        <td class="nowrap">{{ country(l.origin_country) }} → {{ country(l.dest_country) }}</td>
+        <td class="r num">{{ l.shipments }}</td>
+        <td>{% if l.payments_enabled %}<span class="chip good">{{ icon('check') }}Enabled</span>{% else %}<span class="chip">{{ icon('dot') }}Evidence only</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/lanes.js" defer></script>{% endblock %}

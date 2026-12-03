@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Shipments · ColdProof{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Shipments</h1>
+    <p>Every shipment on every lane. Filter by where it ships from, where it goes, or where it is in its life cycle.</p>
+  </div>
+</div>
+<div class="card">
+  <div class="card-head">
+    <h2>{{ shipments | length }} shipment{{ '' if shipments | length == 1 else 's' }}</h2>
+    {% set push_url = 'false' %}{% include "partials/filters.html" %}
+  </div>
+  <div id="shipments-table">{% include "partials/shipments_table.html" %}</div>
+</div>
+{% endblock %}

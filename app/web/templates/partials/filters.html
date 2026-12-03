@@ -1,0 +1,21 @@
+{# Shipment filters: change -> HTMX swaps the table and updates the URL. #}
+<form class="filters" hx-get="/ui/shipments" hx-target="#shipments-table" hx-trigger="change"
+      hx-push-url="{{ push_url or 'false' }}" hx-indicator="#filter-spinner">
+  <label>Origin
+    <select name="origin"><option value="">All</option>
+      {% for c in filters.origins %}<option value="{{ c }}" {% if sel.origin == c %}selected{% endif %}>{{ country_names.get(c, c) }}</option>{% endfor %}
+    </select></label>
+  <label>Destination
+    <select name="dest"><option value="">All</option>
+      {% for c in filters.dests %}<option value="{{ c }}" {% if sel.dest == c %}selected{% endif %}>{{ country_names.get(c, c) }}</option>{% endfor %}
+    </select></label>
+  <label>Lane
+    <select name="lane"><option value="">All</option>
+      {% for l in filters.lanes %}<option value="{{ l.id }}" {% if sel.lane == l.id %}selected{% endif %}>{{ l.origin_iata }} → {{ l.dest_iata }}</option>{% endfor %}
+    </select></label>
+  <label>State
+    <select name="state"><option value="">All</option>
+      {% for st in filters.states %}<option value="{{ st }}" {% if sel.state == st %}selected{% endif %}>{{ st.replace('_', ' ').title() }}</option>{% endfor %}
+    </select></label>
+  <span id="filter-spinner" class="spinner">Loading…</span>
+</form>

@@ -8,6 +8,9 @@ TEST_OWNER_URL = os.environ.get(
     "postgresql://coldproof_owner:owner_dev_pw@localhost:5432/coldproof_test")
 os.environ["DATABASE_URL"] = TEST_APP_URL
 os.environ["MIGRATION_DATABASE_URL"] = TEST_OWNER_URL
+# Dev .env values must not leak into tests (load_dotenv never overrides what is already set).
+os.environ["DASHBOARD_PASSWORD"] = ""
+os.environ["DEMO_MODE"] = "false"
 
 import pytest  # noqa: E402
 

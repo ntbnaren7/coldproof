@@ -1,0 +1,43 @@
+{% from "_macros.html" import icon %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ColdProof{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script>
+    try { const t = localStorage.getItem("cp-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+        <rect width="26" height="26" rx="6" fill="var(--accent)"/>
+        <path d="M13 5v16M6.1 9l13.8 8M6.1 17l13.8-8" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <div>ColdProof<small>Cold-chain evidence</small></div>
+    </div>
+    <nav class="nav" aria-label="Main">
+      <a href="/" {% if active == 'dashboard' %}aria-current="page"{% endif %}>{{ icon('grid') }}<span>Dashboard</span></a>
+      <a href="/shipments" {% if active == 'shipments' %}aria-current="page"{% endif %}>{{ icon('box') }}<span>Shipments</span></a>
+      <a href="/lanes" {% if active == 'lanes' %}aria-current="page"{% endif %}>{{ icon('route') }}<span>Lanes</span></a>
+      <a href="/places" {% if active == 'places' %}aria-current="page"{% endif %}>{{ icon('pin') }}<span>Geofence</span></a>
+      <a href="/audit" {% if active == 'audit' %}aria-current="page"{% endif %}>{{ icon('chain') }}<span>Audit ledger</span></a>
+    </nav>
+    <div class="side-foot">
+      <div class="env"><span class="dot"></span>Stripe sandbox{% if demo_mode() %} · demo mode{% endif %}</div>
+      <button class="theme-btn" type="button" id="theme-toggle">Theme: auto</button>
+    </div>
+  </aside>
+  <main class="main">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<script src="/static/app.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

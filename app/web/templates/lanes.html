@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, lane_label, country %}
+{% block title %}Lanes · ColdProof{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Trade lanes</h1>
+    <p>Every lane the evidence engine supports. Flight-time windows feed the flight-plausibility check (G8):
+       only researched routes can pass it; estimates can only raise a flag for review.</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h2>Network</h2>
+    <div class="legend"><span><i style="border-color:var(--accent)"></i>Payments enabled</span><span><i class="dash" style="border-color:var(--ink-3)"></i>Evidence only</span></div>
+  </div>
+  <div id="lane-map" class="map" role="img" aria-label="Map of trade lanes"></div>
+</div>
+
+<div class="card section">
+  <div class="card-head">
+    <div><h2>Flight-time window per route</h2><p>Accepted block time (off-blocks to on-blocks). A handover-to-collection span outside it sends the shipment to review.</p></div>
+    <div class="legend">
+      <span><i class="box" style="border-color:var(--accent);background:var(--accent)"></i>Researched window</span>
+      <span><i class="box" style="border-color:var(--ink-3)"></i>Estimate (unverified)</span>
+      <span><i style="border-color:var(--ink);width:2px;height:12px;border-top:0;border-left:2px solid"></i>Typical</span>
+    </div>
+  </div>
+  <div class="card-body"><div class="chart-box"><canvas id="block-chart" aria-label="Flight time windows by route" role="img"></canvas></div></div>
+  <details class="card-body" style="border-top:1px solid var(--hair)">
+    <summary class="muted" style="cursor:pointer">Table view</summary>
+    <div class="table-wrap" style="margin-top:8px">
+    <table>
+      <thead><tr><th>Route</th><th class="r">Min</th><th class="r">Typical</th><th class="r">Max</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for l in lanes %}<tr><td>{{ lane_label(l.origin_iata, l.dest_iata) }}</td>
+        <td class="r num">{{ l.min_block_s | duration }}</td><td class="r num">{{ l.typical_block_s | duration }}</td><td class="r num">{{ l.max_block_s | duration }}</td>
+        <td>{% if l.route_verified %}<span class="chip good">{{ icon('check') }}Researched</span>{% else %}<span class="chip warn">{{ icon('alert') }}Estimate</span>{% endif %}</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </details>
+</div>
+
+<div class="card section">
+  <div class="card-head"><h2>Lanes</h2></div>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Lane</th><th>Product</th><th>Countries</th><th>Operators (researched)</th><th>Route source</th><th>Payments</th></tr></thead>
+    <tbody>
+    {% for l in lanes %}
+    <tr>
+      <td>{{ lane_label(l.origin_iata, l.dest_iata) }}<div class="muted" style="font-size:12px">{{ l.origin_city }} → {{ l.dest_city }}</div></td>
+      <td>{{ product_names.get(l.product, l.product) }}</td>
+      <td class="nowrap">{{ country(l.origin_country) }} → {{ country(l.dest_country) }}</td>
+      <td>{% if l.operators_json %}{% for o in l.operators_json %}<div><strong>{{ o.airline }}</strong> <span class="mono muted">{{ o.flights | join(', ') }}</span></div>{% endfor %}
+          {% else %}<span class="muted">—</span>{% endif %}</td>
+      <td style="max-width:320px;font-size:12.5px" class="muted">{{ l.route_source }}</td>
+      <td>{% if l.payments_enabled %}<span class="chip good">{{ icon('check') }}Enabled</span>{% else %}<span class="chip">{{ icon('dot') }}Evidence only</span>{% endif %}
+          <div class="muted" style="font-size:12px;margin-top:4px;max-width:220px">{{ l.note }}</div></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/lanes.js" defer></script>
+<script src="/static/block_chart.js" defer></script>
+{% endblock %}
