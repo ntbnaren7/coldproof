@@ -322,7 +322,7 @@ def verify(inp: Inputs) -> Report:
     for a, b in zip(present, present[1:]):
         if not a.server_ts < b.server_ts:
             add("checkpoint_order", "fail", f"{b.kind} scanned before {a.kind} (server time)")
-        if a.logger_ts > b.logger_ts:
+        if a.logger_ts >= b.logger_ts:
             add("checkpoint_order", "fail", f"{b.kind} before {a.kind} on the logger clock")
         if a.device_id == b.device_id and not a.chain_seq < b.chain_seq:
             add("checkpoint_order", "fail", f"{b.kind} is earlier in the chain than {a.kind}")

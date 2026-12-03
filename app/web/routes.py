@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from app import audit, db, geo, reference
 from app.config import settings
 from app.state_machine import SHIPMENT_STATES
+from app.rules import service as rules_service
 from app.verifier import service as verifier
 from app.verifier.core import CHECKS
 
@@ -56,6 +57,11 @@ def duration(seconds: int | None) -> str:
 
 TEMPLATES.env.filters["money"] = money
 TEMPLATES.env.filters["duration"] = duration
+TEMPLATES.env.filters["pct"] = lambda bp: f"{bp // 100}%" if bp % 100 == 0 else \
+    f"{bp // 100}.{bp % 100:02d}".rstrip("0") + "%"
+TEMPLATES.env.filters["degmin"] = lambda mdm: f"{(mdm or 0) // 1000:,}.{(mdm or 0) % 1000 // 100}"
+TEMPLATES.env.filters["celsius"] = lambda mc: "—" if mc is None else \
+    f"{'-' if mc < 0 else ''}{abs(mc) // 1000}.{abs(mc) % 1000 // 100} °C"
 TEMPLATES.env.filters["short"] = lambda h, n=10: (h or "")[:n]
 TEMPLATES.env.globals.update(country_names=COUNTRY_NAMES, product_names=PRODUCT_NAMES,
                              demo_mode=lambda: settings.demo_mode)
@@ -179,12 +185,14 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
                 "records": len(d.rows),
                 "readings": sum(r.type == "reading" for r in d.rows)} for d in inp.devices]
     latest = verifier.latest(conn, sid)
+    pricing = rules_service.summary(conn, sid)
     terms = srow["terms_body"] or {}
     return render(request, "shipment.html", active="shipments", s=s, checkpoints=checkpoints,
                   entries=entries, expected=expected, main_path=MAIN_PATH, report=report,
                   devices=devices, readings_total=sum(d["readings"] for d in devices),
                   range_mC=terms.get("range_mC"), checks=CHECKS, latest_verification=latest,
-                  matches_stored=bool(latest and latest["input_hash"] == report.input_hash))
+                  matches_stored=bool(latest and latest["input_hash"] == report.input_hash),
+                  pricing=pricing)
 
 
 @router.get("/lanes", response_class=HTMLResponse)

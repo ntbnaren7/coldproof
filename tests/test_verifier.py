@@ -378,3 +378,11 @@ def test_broken_ledger_fails(lg):
 @pytest.mark.parametrize("bad", [0, -300, True, "300"])
 def test_bad_interval_in_terms_ignored(bad):
     assert Config.from_terms({"interval_s": bad}).interval_s == 300
+
+
+def test_two_scans_at_the_same_logger_second_fail(lg):
+    envs = gen(lg, "clean")
+    scans = scans_of(envs, "lg-0007")
+    scans[1] = dataclasses.replace(scans[1], logger_ts=scans[0].logger_ts)
+    r = verify(inputs(lg, envs, scans=scans))
+    assert r.verdict == "fail" and ("checkpoint_order", "fail") in codes(r)

@@ -16,6 +16,8 @@ from pydantic import BaseModel, Field
 
 from app import db
 from app.ingest import readings as ingest_mod
+from app.rules import service as rules
+from app.state_machine import TransitionError
 from app.verifier import service as verifier
 
 router = APIRouter()
@@ -103,12 +105,41 @@ def ingest_readings(body: IngestIn, conn=Depends(get_conn)):
 @router.post("/shipments/{shipment_id}/verify")
 def verify_shipment(shipment_id: str, conn=Depends(get_conn)):
     # TODO(step 7): job / admin only.
+    """Verifier -> rules (HANDOFF 14). Rules run only after a final pass."""
     try:
         report, vid = verifier.run(conn, shipment_id, actor="job:verifier")
     except verifier.NotFound:
         raise HTTPException(404, "shipment not found") from None
     conn.commit()
-    return {"verification_id": vid, **report.as_dict()}
+    out: dict[str, Any] = {"verification_id": vid, **report.as_dict(), "rules": None}
+    if vid and report.verdict == "pass":
+        out["rules"] = _apply_rules(conn, shipment_id)
+    return out
+
+
+def _apply_rules(conn, shipment_id: str) -> dict[str, Any]:
+    try:
+        adj, created = rules.run(conn, shipment_id, actor="job:rules")
+    except rules.RulesRefused as e:
+        return {"applied": False, "reason": str(e)}
+    except TransitionError as e:
+        conn.rollback()
+        return {"applied": False, "reason": f"state change refused: {e}"}
+    conn.commit()
+    return {"applied": True, "created": created, "adjustment_id": adj["id"],
+            "facts": adj["explanation_facts_json"]}
+
+
+@router.post("/shipments/{shipment_id}/rules")
+def apply_rules(shipment_id: str, conn=Depends(get_conn)):
+    # TODO(step 7): job / admin only. Normally called by /verify after a pass.
+    try:
+        r = _apply_rules(conn, shipment_id)
+    except verifier.NotFound:
+        raise HTTPException(404, "shipment not found") from None
+    if not r["applied"]:
+        return JSONResponse(r, status_code=409)
+    return r
 
 
 @router.get("/api/shipments/{shipment_id}/evidence")

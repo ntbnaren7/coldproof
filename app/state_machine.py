@@ -140,6 +140,7 @@ shipment_machine = Machine(
         ("DELIVERED", "verify_pass"): "VERIFIED",
         ("DELIVERED", "verify_not_pass"): "MANUAL_REVIEW",   # fail/review or any guardrail fail (G14)
         ("VERIFIED", "rules_done"): "IN_REVIEW_WINDOW",
+        ("VERIFIED", "rules_need_review"): "MANUAL_REVIEW",  # e.g. deposit > adjusted total
         ("IN_REVIEW_WINDOW", "review_window_end"): "FINALISED",
         ("IN_REVIEW_WINDOW", "formal_query"): "MANUAL_REVIEW",
         ("MANUAL_REVIEW", "manual_signoff"): "FINALISED",

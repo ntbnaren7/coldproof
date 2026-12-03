@@ -81,6 +81,42 @@
   {% endif %}
 </div>
 
+{% if pricing %}{% set f = pricing.facts %}
+<div class="card section">
+  <div class="card-head"><div><h2>Settlement</h2>
+    <p>Computed once by <span class="mono">{{ f.rules_version }}</span> from the verified readings and the frozen terms. Only legs the exporter bears are priced.</p></div>
+    {% if f.needs_manual_review %}<span class="chip warn">{{ icon('alert') }}Manual review</span>{% elif f.discount_minor %}<span class="chip warn">{{ icon('alert') }}Adjusted</span>{% else %}<span class="chip good">{{ icon('check') }}No adjustment</span>{% endif %}
+  </div>
+  <div class="grid g-2 verify-grid">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Leg</th><th>Bearer</th><th class="r">Counted</th><th class="r">Peak</th><th class="r">Degree-min</th></tr></thead>
+        <tbody>
+        {% for l in f.legs %}
+          <tr><td>{{ l.leg.title() }}</td><td>{{ l.bearer.title() }}{% if l.bearer == 'exporter' %} <span class="chip info">priced</span>{% endif %}</td>
+            <td class="r num nowrap">{{ l.counted_minutes }} min{% if l.gap_minutes %} <span class="muted">+ {{ l.gap_minutes }} min gap</span>{% endif %}</td>
+            <td class="r num nowrap">{{ l.peak_mC | celsius }}</td>
+            <td class="r num">{{ l.mdm | degmin }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="findings">
+      <dl class="kv">
+        <dt>Goods value</dt><dd class="num">{{ f.goods_value_minor | money(f.currency) }}</dd>
+        <dt>Deposit (per terms)</dt><dd class="num">− {{ f.deposit_minor | money(f.currency) }}</dd>
+        <dt>Adjustment</dt><dd class="num">− {{ f.discount_minor | money(f.currency) }} <span class="muted">tier {{ f.tier }} · {{ f.pct_bp | pct }} of goods · {{ f.exporter_borne_mdm | degmin }} degree-min</span></dd>
+        <dt>Balance due</dt><dd class="num"><b>{{ f.balance_due_minor | money(f.currency) }}</b></dd>
+      </dl>
+      {% for c in pricing.claims %}
+      <p class="small" style="margin:12px 0 0">{{ icon('alert') }} Claim for the <b>{{ c.bearer }}</b> against the {{ c.against }} on the {{ c.leg }} leg ({{ c.measured_mdm | degmin }} degree-min measured). Deadline {{ c.deadline_at.strftime('%Y-%m-%d') }} · {{ c.status.title() }}</p>
+      {% endfor %}
+      {% for r in f.reasons %}<p class="small" style="margin:12px 0 0">{{ icon('alert') }} {{ r }}</p>{% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
 <div class="card section">
   <div class="card-head">
     <div><h2>Verification</h2>

@@ -90,3 +90,45 @@ def reseal(env: dict, logger: Logger, **changes) -> dict:
     """Re-sign a changed record with the device key (what only the logger itself can do)."""
     rec = {**env["record"], **changes}
     return chain.seal(rec, logger._key())
+
+
+# --- database stand-ins for later steps ---------------------------------------------------------
+
+def record_scans(conn, envs, *, lag_s=20):
+    """Stand-in for step 7's live scans: one checkpoints row per OFFLINE-<KIND> record."""
+    party_user = {"dispatch": "usr_exporter", "handover": "usr_forwarder",
+                  "collection": "usr_importer", "delivery": "usr_importer"}
+    for e in envs:
+        r = e["record"]
+        if r["type"] != "checkpoint":
+            continue
+        kind = r["challenge_code"].removeprefix("OFFLINE-").lower()
+        conn.execute(
+            "INSERT INTO checkpoints (id, shipment_id, kind, device_id, chain_seq, chain_head,"
+            " logger_ts, challenge_code, user_id, server_received_at, awb_number)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, to_timestamp(%s), %s)",
+            (f"chk_{kind}", r["shipment_id"], kind, r["device_id"], r["seq"], e["hash"], r["ts"],
+             r["challenge_code"], party_user[kind], r["ts"] + lag_s,
+             "176-12345675" if kind == "handover" else None))
+    conn.execute("UPDATE shipments SET state = 'DELIVERED' WHERE id = 'shp_demo'")
+    conn.commit()
+
+
+def attach_terms(conn, body: dict, *, accepted=True, shipment_id="shp_demo",
+                 awb="176-12345675") -> str:
+    """Stand-in for step 6: frozen, approved and accepted terms at their exact hash."""
+    from app.canonical import canonical, canonical_hash
+    from psycopg.types.json import Jsonb
+    h = canonical_hash(body)
+    tid = f"trm_{shipment_id}"
+    conn.execute(
+        "INSERT INTO terms (id, shipment_id, version, body_json, body_canonical, canonical_hash,"
+        " approved_by, approved_at) VALUES (%s, %s, 1, %s, %s, %s, 'usr_exporter', now())",
+        (tid, shipment_id, Jsonb(body), canonical(body).decode(), h))
+    if accepted:
+        conn.execute("UPDATE terms SET accepted_by = 'usr_importer', accepted_at = now(),"
+                     " accepted_hash = canonical_hash WHERE id = %s", (tid,))
+    conn.execute("UPDATE shipments SET terms_id = %s, awb_number = %s WHERE id = %s",
+                 (tid, awb, shipment_id))
+    conn.commit()
+    return tid

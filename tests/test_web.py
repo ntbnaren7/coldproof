@@ -186,3 +186,10 @@ def test_every_place_passes_inside_and_fails_far_away(client, pid):
 def test_probe_target_validation(client, ids, status):
     r = client.post("/api/geofence/check", json={**ids, "lat_e7": 0, "lng_e7": 0, "accuracy_m": 5})
     assert r.status_code == status
+
+
+def test_pct_filter():
+    from app.web.routes import TEMPLATES
+    pct = TEMPLATES.env.filters["pct"]
+    assert (pct(800), pct(0), pct(125), pct(1250), pct(3000)) == ("8%", "0%", "1.25%", "12.5%",
+                                                                  "30%")

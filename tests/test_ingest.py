@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app import audit, chain
 from app.main import app
-from evidence_kit import gen, reseal
+from evidence_kit import attach_terms, gen, record_scans, reseal
 from logger_sim.device import Logger
 
 
@@ -242,26 +242,6 @@ def test_ingest_open_but_admin_paths_closed_with_password(client, ready, monkeyp
 
 # --- verification --------------------------------------------------------------------------
 
-def record_scans(conn, envs, *, lag_s=20):
-    """Stand-in for step 7's live scans: one checkpoints row per OFFLINE-<KIND> record."""
-    party_user = {"dispatch": "usr_exporter", "handover": "usr_forwarder",
-                  "collection": "usr_importer", "delivery": "usr_importer"}
-    for e in envs:
-        r = e["record"]
-        if r["type"] != "checkpoint":
-            continue
-        kind = r["challenge_code"].removeprefix("OFFLINE-").lower()
-        conn.execute(
-            "INSERT INTO checkpoints (id, shipment_id, kind, device_id, chain_seq, chain_head,"
-            " logger_ts, challenge_code, user_id, server_received_at, awb_number)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, to_timestamp(%s), %s)",
-            (f"chk_{kind}", r["shipment_id"], kind, r["device_id"], r["seq"], e["hash"], r["ts"],
-             r["challenge_code"], party_user[kind], r["ts"] + lag_s,
-             "176-12345675" if kind == "handover" else None))
-    conn.execute("UPDATE shipments SET state = 'DELIVERED' WHERE id = 'shp_demo'")
-    conn.commit()
-
-
 def test_preview_does_not_store_or_transition(client, conn, ready):
     upload(client, ready, gen(ready, "clean"))
     r = client.post("/shipments/shp_demo/verify").json()
@@ -272,16 +252,19 @@ def test_preview_does_not_store_or_transition(client, conn, ready):
 
 
 def test_clean_delivered_shipment_verifies(client, conn, ready):
+    from app.rules.terms import worked_example
     envs = gen(ready, "case_a")
     upload(client, ready, envs)
+    attach_terms(conn, worked_example())
     record_scans(conn, envs)
     r = client.post("/shipments/shp_demo/verify").json()
     assert r["verdict"] == "pass", r["findings"]
     assert r["verification_id"].startswith("ver_")
     v = conn.execute("SELECT * FROM verifications").fetchone()
     assert v["verdict"] == "pass" and v["input_hash"] == r["input_hash"]
+    # verify_pass -> VERIFIED, then rules (terms attached) -> IN_REVIEW_WINDOW
     assert conn.execute("SELECT state FROM shipments WHERE id='shp_demo'").fetchone()["state"] \
-        == "VERIFIED"
+        == "IN_REVIEW_WINDOW"
     assert count(conn, "audit_log", "action = 'verification.run'") == 1
     assert audit.verify_chain(conn).ok
     with pytest.raises(psycopg.errors.InsufficientPrivilege):          # runs are append-only
