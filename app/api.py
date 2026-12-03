@@ -10,11 +10,14 @@ from collections.abc import Iterator
 from typing import Any, Literal
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException
+import stripe
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app import db
+from app.billing import money_path, stripe_client
+from app.webhooks import stripe_hooks
 from app.ingest import readings as ingest_mod
 from app.rules import service as rules
 from app.state_machine import TransitionError
@@ -170,3 +173,107 @@ def evidence(shipment_id: str, conn=Depends(get_conn)) -> dict:
                   for sc in inp.scans],
         "report": report.as_dict(),
     }
+
+
+# --- money path (step 6) ---------------------------------------------------------------------
+# Actors are fixed demo users until role sign-in (step 7): exporter freezes terms and quotes,
+# importer accepts and pays.
+
+def exporter_client(conn, shipment_id: str):
+    """Stripe client for the shipment's exporter (patched in tests; never a live key)."""
+    s = conn.execute("SELECT exporter_id FROM shipments WHERE id = %s", (shipment_id,)).fetchone()
+    if s is None:
+        raise money_path.MoneyPathError(404, "shipment not found")
+    return stripe_client.client_for_exporter(conn, s["exporter_id"])
+
+
+def _money(fn):
+    try:
+        return fn()
+    except money_path.MoneyPathError as e:
+        return JSONResponse({"detail": e.message}, status_code=e.status)
+    except stripe_client.StripeConfigError as e:
+        return JSONResponse({"detail": f"Stripe not configured: {e}"}, status_code=503)
+    except stripe.StripeError as e:
+        conn_note = e.request_id or ""
+        return JSONResponse({"detail": f"Stripe: {e.user_message or type(e).__name__}",
+                             "request_id": conn_note}, status_code=502)
+
+
+class AcceptIn(BaseModel):
+    terms_hash: str = Field(min_length=64, max_length=64)
+
+
+@router.post("/shipments/{shipment_id}/terms")
+def freeze_terms(shipment_id: str, body: dict[str, Any], conn=Depends(get_conn)):
+    def go():
+        r = money_path.freeze_terms(conn, shipment_id, body, "usr_exporter")
+        conn.commit()
+        return r
+    return _money(go)
+
+
+@router.post("/shipments/{shipment_id}/quote")
+def create_quote(shipment_id: str, conn=Depends(get_conn)):
+    def go():
+        r = money_path.create_quote(conn, exporter_client(conn, shipment_id), shipment_id,
+                                    "usr_exporter")
+        conn.commit()
+        return r
+    return _money(go)
+
+
+@router.post("/shipments/{shipment_id}/accept")
+def accept_terms(shipment_id: str, body: AcceptIn, conn=Depends(get_conn)):
+    def go():
+        r = money_path.accept(conn, exporter_client(conn, shipment_id), shipment_id,
+                              "usr_importer", body.terms_hash)
+        conn.commit()
+        return r
+    return _money(go)
+
+
+@router.post("/shipments/{shipment_id}/deposit")
+def deposit(shipment_id: str, conn=Depends(get_conn)):
+    def go():
+        r = money_path.deposit_session(conn, exporter_client(conn, shipment_id), shipment_id,
+                                       "usr_importer")
+        conn.commit()
+        return r
+    return _money(go)
+
+
+@router.post("/webhooks/stripe/exporter")
+async def stripe_webhook_exporter(request: Request):
+    payload = await request.body()                 # raw bytes: signature first (rule 18)
+    try:
+        secret = stripe_client.webhook_secret("exporter")
+        event = stripe_hooks.verify_and_parse(payload, request.headers.get("stripe-signature"),
+                                              secret)
+    except stripe_client.StripeConfigError:
+        return JSONResponse({"detail": "webhook not configured"}, status_code=503)
+    except stripe_hooks.BadSignature:
+        return JSONResponse({"detail": "bad signature"}, status_code=400)
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(_process_exporter_event, event)
+
+
+def _process_exporter_event(event: dict) -> Any:
+    """Blocking DB + Stripe work, run in a worker thread (never on the event loop)."""
+    with db.connect() as conn:
+        try:
+            outcome = stripe_hooks.handle(conn, event, "exporter",
+                                          lambda sid: exporter_client(conn, sid))
+        except money_path.MoneyPathError as e:
+            conn.rollback()
+            # 4xx-type problems will not fix themselves on retry: record and acknowledge.
+            outcome = f"error:{e.message}"[:100]
+            obj = (event.get("data") or {}).get("object") or {}
+            conn.execute(
+                "INSERT INTO stripe_events (event_id, account, type, object_id, outcome)"
+                " VALUES (%s, 'exporter', %s, %s, %s) ON CONFLICT DO NOTHING",
+                (str(event.get("id"))[:255], str(event.get("type"))[:100],
+                 str(obj.get("id", ""))[:255], outcome))
+            conn.commit()
+            return JSONResponse({"outcome": outcome}, status_code=200)
+    return {"outcome": outcome}

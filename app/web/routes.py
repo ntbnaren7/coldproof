@@ -4,14 +4,15 @@ Read-only views over real data. Every query is parameterised; filter values are 
 against known codes before use.
 """
 
+import os
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
@@ -22,6 +23,10 @@ from app.rules import service as rules_service
 from app.verifier import service as verifier
 from app.verifier.core import CHECKS
 
+# Key for signing one-shot status messages: SECRET_KEY, or a per-process random key.
+_FLASH_KEY = (os.environ.get("SECRET_KEY", "") if len(os.environ.get("SECRET_KEY", "")) >= 32
+              and os.environ.get("SECRET_KEY") != "change-me"
+              else __import__("secrets").token_hex(32)).encode()
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 router = APIRouter()
 
@@ -63,6 +68,9 @@ TEMPLATES.env.filters["degmin"] = lambda mdm: f"{(mdm or 0) // 1000:,}.{(mdm or 
 TEMPLATES.env.filters["celsius"] = lambda mc: "—" if mc is None else \
     f"{'-' if mc < 0 else ''}{abs(mc) // 1000}.{abs(mc) % 1000 // 100} °C"
 TEMPLATES.env.filters["short"] = lambda h, n=10: (h or "")[:n]
+from app.rules import terms as _terms_mod  # noqa: E402
+TEMPLATES.env.globals["terms_summary"] = _terms_mod.summary
+TEMPLATES.env.globals["deposit_of"] = _terms_mod.deposit_minor
 TEMPLATES.env.globals.update(country_names=COUNTRY_NAMES, product_names=PRODUCT_NAMES,
                              demo_mode=lambda: settings.demo_mode)
 
@@ -186,13 +194,19 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
                 "readings": sum(r.type == "reading" for r in d.rows)} for d in inp.devices]
     latest = verifier.latest(conn, sid)
     pricing = rules_service.summary(conn, sid)
+    stripe_refs = conn.execute("SELECT * FROM stripe_refs WHERE shipment_id = %s",
+                               (sid,)).fetchone()
+    terms_row = conn.execute("SELECT * FROM terms WHERE id = %s", (s["terms_id"],)).fetchone() \
+        if s["terms_id"] else None
     terms = srow["terms_body"] or {}
     return render(request, "shipment.html", active="shipments", s=s, checkpoints=checkpoints,
                   entries=entries, expected=expected, main_path=MAIN_PATH, report=report,
                   devices=devices, readings_total=sum(d["readings"] for d in devices),
                   range_mC=terms.get("range_mC"), checks=CHECKS, latest_verification=latest,
                   matches_stored=bool(latest and latest["input_hash"] == report.input_hash),
-                  pricing=pricing)
+                  pricing=pricing, stripe_refs=stripe_refs, terms_row=terms_row,
+                  flash_ok=flash(request, "ok"), flash_err=flash(request, "err"),
+                  deposit_flag=request.query_params.get("deposit"))
 
 
 @router.get("/lanes", response_class=HTMLResponse)
@@ -285,3 +299,120 @@ def geofence_check(probe: GeofenceProbe, conn=Depends(get_conn)) -> dict:
         places = reference.expected_places(conn, s, probe.kind, probe.awb)
     r = geo.check(probe.lat_e7, probe.lng_e7, probe.accuracy_m, places)
     return {**r.as_dict(), "expected_places": [p["id"] for p in places]}
+
+
+# --- money path actions (step 6). Fixed demo actors until sign-in (step 7). ------------------
+
+def _flash_sig(kind: str, msg: str) -> str:
+    import hashlib
+    import hmac
+    return hmac.new(_FLASH_KEY, f"{kind}|{msg}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _back(sid: str, msg: str, ok: bool = True) -> RedirectResponse:
+    """Status message for the next page, signed so a crafted link cannot show fake notices."""
+    from urllib.parse import quote
+    kind, msg = ("ok" if ok else "err"), msg[:300]
+    return RedirectResponse(f"/shipments/{quote(sid)}?{kind}={quote(msg)}"
+                            f"&sig={_flash_sig(kind, msg)}", status_code=303)
+
+
+def flash(request: Request, kind: str) -> str | None:
+    import hmac
+    msg = request.query_params.get(kind)
+    sig = request.query_params.get("sig", "")
+    if msg and hmac.compare_digest(sig, _flash_sig(kind, msg)):
+        return msg
+    return None
+
+
+def _c_to_mc(value: str) -> int:
+    from decimal import Decimal, DecimalException, InvalidOperation
+    try:
+        d = Decimal(value.strip())
+        if not d.is_finite():
+            raise InvalidOperation
+        mc = d * 1000
+    except (DecimalException, AttributeError):
+        raise ValueError(f"not a number: {value!r}") from None
+    if mc != mc.to_integral_value():
+        raise ValueError("temperatures to at most 3 decimals")
+    return int(mc)
+
+
+def _money_action(sid: str, fn, ok_msg: str):
+    from app.billing import money_path, stripe_client
+    try:
+        result = fn()
+    except money_path.MoneyPathError as e:
+        return _back(sid, e.message, ok=False)
+    except stripe_client.StripeConfigError as e:
+        return _back(sid, f"Stripe not configured: {e}", ok=False)
+    except Exception as e:                                   # Stripe API errors
+        import stripe
+        if isinstance(e, stripe.StripeError):
+            return _back(sid, f"Stripe: {e.user_message or type(e).__name__}", ok=False)
+        raise
+    return result if isinstance(result, RedirectResponse) else _back(sid, ok_msg)
+
+
+@router.post("/ui/shipments/{sid}/terms")
+def ui_terms(sid: str, incoterm: str = Form(...), place: str = Form(...),
+             range_min: str = Form(...), range_max: str = Form(...),
+             tolerance_min: int = Form(...), deposit_pct: int = Form(...),
+             guarantee: bool = Form(False), conn=Depends(get_conn)):
+    from app.billing import money_path
+    from app.rules import terms as T
+    s = conn.execute("SELECT * FROM shipments WHERE id = %s", (sid,)).fetchone()
+    if s is None:
+        raise HTTPException(404)
+    try:
+        body = T.worked_example(
+            incoterm={"code": incoterm, "place": place.strip()},
+            leg_bearer=T.default_leg_bearer(incoterm, guarantee) if incoterm in
+            T.CARRIER_LEG_BEARER else {},
+            guarantee_whole_trip=guarantee,
+            range_mC={"min": _c_to_mc(range_min), "max": _c_to_mc(range_max)},
+            tolerance_s=tolerance_min * 60, deposit_pct_bp=deposit_pct * 100,
+            goods_value_minor=s["goods_value_minor"], currency=s["currency"])
+    except ValueError as e:
+        return _back(sid, str(e), ok=False)
+
+    def go():
+        money_path.freeze_terms(conn, sid, body, "usr_exporter")
+        conn.commit()
+    return _money_action(sid, go, "Terms frozen and hashed")
+
+
+@router.post("/ui/shipments/{sid}/quote")
+def ui_quote(sid: str, conn=Depends(get_conn)):
+    from app import api
+    from app.billing import money_path
+
+    def go():
+        money_path.create_quote(conn, api.exporter_client(conn, sid), sid, "usr_exporter")
+        conn.commit()
+    return _money_action(sid, go, "Quote created and finalised in Stripe")
+
+
+@router.post("/ui/shipments/{sid}/accept")
+def ui_accept(sid: str, terms_hash: str = Form(...), conn=Depends(get_conn)):
+    from app import api
+    from app.billing import money_path
+
+    def go():
+        money_path.accept(conn, api.exporter_client(conn, sid), sid, "usr_importer", terms_hash)
+        conn.commit()
+    return _money_action(sid, go, "Terms accepted; draft invoice created")
+
+
+@router.post("/ui/shipments/{sid}/deposit")
+def ui_deposit(sid: str, conn=Depends(get_conn)):
+    from app import api
+    from app.billing import money_path
+
+    def go():
+        r = money_path.deposit_session(conn, api.exporter_client(conn, sid), sid, "usr_importer")
+        conn.commit()
+        return RedirectResponse(r["url"], status_code=303)     # Stripe-hosted Checkout
+    return _money_action(sid, go, "")

@@ -20,7 +20,8 @@ app.include_router(api_router)
 # Until role sign-in lands (step 7), an optional shared password protects the portal when it is
 # exposed through a tunnel for phone review. Set DASHBOARD_PASSWORD in .env to enable.
 # /ingest/readings is open: loggers authenticate with signatures (see app/api.py).
-_OPEN_PATHS = {"/healthz", "/ingest/readings"}
+# Stripe webhooks are open too: they authenticate with the Stripe signature header.
+_OPEN_PATHS = {"/healthz", "/ingest/readings", "/webhooks/stripe/exporter"}
 
 
 MAX_INGEST_BYTES = 8 * 1024 * 1024     # ~10k envelopes at ~500 bytes, with headroom
@@ -36,6 +37,33 @@ async def ingest_body_limit(request: Request, call_next):
             return Response("Content-Length required", status_code=411)
         if size > MAX_INGEST_BYTES:
             return Response("Upload too large", status_code=413)
+    return await call_next(request)
+
+
+_UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _origin_of(url: str) -> str:
+    from urllib.parse import urlsplit
+    p = urlsplit(url)
+    return f"{p.scheme}://{p.netloc}".lower() if p.scheme and p.netloc else ""
+
+
+@app.middleware("http")
+async def same_origin_writes(request: Request, call_next):
+    """CSRF: browsers send Origin (or Referer) on cross-site POSTs and re-send Basic
+    credentials with them. A write whose Origin/Referer is another site is refused. Requests
+    with neither header are not from a browser form (CLI, Stripe, loggers) and pass."""
+    if request.method in _UNSAFE and request.url.path not in _OPEN_PATHS:
+        src = request.headers.get("origin") or _origin_of(request.headers.get("referer", ""))
+        if src and src != "null":
+            host = request.headers.get("host", "").lower()
+            allowed = {f"http://{host}", f"https://{host}",
+                       _origin_of(os.environ.get("APP_BASE_URL", ""))}
+            if src.lower() not in allowed:
+                return Response("Cross-site request refused", status_code=403)
+        elif src == "null":
+            return Response("Cross-site request refused", status_code=403)
     return await call_next(request)
 
 

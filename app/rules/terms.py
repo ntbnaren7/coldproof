@@ -31,6 +31,26 @@ def default_leg_bearer(incoterm: str, guarantee_whole_trip: bool = False) -> dic
             "importer": "importer"}
 
 
+def round_half_up(num: int, den: int) -> int:
+    return (num + den // 2) // den
+
+
+def deposit_minor(body: dict[str, Any]) -> int:
+    """Deposit amount from frozen terms. The single source for the Checkout amount, the
+    invoice credit line and the rules engine (they must agree to the cent)."""
+    return round_half_up(body["goods_value_minor"] * body["deposit_pct_bp"], 10_000)
+
+
+def summary(body: dict[str, Any]) -> str:
+    """One-line human summary of the commercial terms (quote description, accept page)."""
+    rng = body["range_mC"]
+    c = lambda mc: f"{mc / 1000:g}"          # noqa: E731  display only, never hashed
+    return (f"{body['incoterm']['code']} {body['incoterm']['place']}; range {c(rng['min'])}-"
+            f"{c(rng['max'])} C, tolerance {body['tolerance_s'] // 60} min; deposit "
+            f"{body['deposit_pct_bp'] / 100:g}%; adjustment cap {body['cap_bp'] / 100:g}%"
+            + ("; exporter guarantees the whole trip" if body["guarantee_whole_trip"] else ""))
+
+
 def worked_example(**over: Any) -> dict[str, Any]:
     """The 10.1 body (FCA, $8,000, 30% deposit). Used by tests and as the form's starting point."""
     body: dict[str, Any] = {

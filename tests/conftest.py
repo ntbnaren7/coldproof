@@ -11,6 +11,15 @@ os.environ["MIGRATION_DATABASE_URL"] = TEST_OWNER_URL
 # Dev .env values must not leak into tests (load_dotenv never overrides what is already set).
 os.environ["DASHBOARD_PASSWORD"] = ""
 os.environ["DEMO_MODE"] = "false"
+# Tests never reach Stripe: no real keys in the environment, a throwaway encryption key and a
+# fixed webhook secret. Stripe calls go to tests/fake_stripe.py.
+for _k in ("EXPORTER_STRIPE_RESTRICTED_KEY", "PLATFORM_STRIPE_SECRET_KEY"):
+    os.environ[_k] = ""
+os.environ["EXPORTER_STRIPE_WEBHOOK_SECRET"] = "whsec_test_" + "x" * 24
+os.environ["PLATFORM_STRIPE_WEBHOOK_SECRET"] = "whsec_test_" + "y" * 24
+os.environ["FERNET_KEY"] = "kQ1x2c0Wm0Hq7kq3mT7bq9Gm3QpQyZ8b6kq1JQm2a0E="
+os.environ["STRIPE_API_VERSION"] = "2026-11-18.endive"
+os.environ["APP_BASE_URL"] = "http://testserver"
 
 import pytest  # noqa: E402
 

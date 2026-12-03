@@ -103,17 +103,36 @@ def load_places(conn: psycopg.Connection) -> None:
              p["source"], p["source_ref"], verified_at, verified_by, p["notes"]))
 
 
+def _store_exporter_key(conn: psycopg.Connection) -> None:
+    """Encrypt the exporter's Stripe key from the environment into the DB (rule 17).
+    Skipped quietly when no key is configured (tests, fresh clones)."""
+    import os
+
+    from app.billing import stripe_client
+    key = os.environ.get("EXPORTER_STRIPE_RESTRICTED_KEY", "")
+    if not key:
+        return
+    try:
+        stripe_client.store_exporter_key(conn, EXPORTER_ID, key)
+    except stripe_client.StripeConfigError as e:
+        print(f"seed: exporter Stripe key not stored: {e}")
+
+
 def run(conn: psycopg.Connection) -> None:
     with conn.transaction():
         load_reference(conn)
         conn.execute(
             "INSERT INTO exporters (id, name, country, city) VALUES (%s, %s, 'IN', 'Kochi')"
             " ON CONFLICT DO NOTHING", (EXPORTER_ID, "Kayal Coast Seafoods (demo)"))
+        # Fictional importer at the unnamed Al Quoz plot used for the demo cold store. A billing
+        # + shipping address outside India is required for export payments (Stripe India).
         conn.execute(
-            "INSERT INTO importers (id, exporter_id, name, email, country, city)"
-            " VALUES (%s, %s, %s, %s, 'AE', 'Dubai') ON CONFLICT DO NOTHING",
+            "INSERT INTO importers (id, exporter_id, name, email, country, city, address_line1)"
+            " VALUES (%s, %s, %s, %s, 'AE', 'Dubai', %s) ON CONFLICT (id) DO UPDATE"
+            " SET address_line1 = COALESCE(importers.address_line1, EXCLUDED.address_line1)",
             (IMPORTER_ID, EXPORTER_ID, "Creekside Fresh Trading (demo)",
-             "importer@demo.coldproof.test"))
+             "importer@demo.coldproof.test", "Al Quoz Industrial Area 3"))
+        _store_exporter_key(conn)
         for uid, email, party, org in USERS:
             conn.execute(
                 "INSERT INTO users (id, email, party, org_id) VALUES (%s, %s, %s, %s)"

@@ -312,7 +312,7 @@ def compute(body: dict[str, Any], devices: list[DeviceSeries], cuts: Cuts,
     pct = min(body["tiers"][tier_index]["pct_bp"], body["cap_bp"])
 
     goods = body["goods_value_minor"]
-    deposit = _round_half_up(goods * body["deposit_pct_bp"], 10_000)
+    deposit = terms_mod.deposit_minor(body)
     discount = _round_half_up(goods * pct, 10_000)
     balance = goods - deposit - discount
     reasons = []

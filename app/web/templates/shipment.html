@@ -14,6 +14,10 @@
   </div>
 </div>
 
+{% if flash_ok %}<div class="flash good" role="status">{{ icon('check') }}{{ flash_ok }}</div>{% endif %}
+{% if flash_err %}<div class="flash crit" role="alert">{{ icon('alert') }}{{ flash_err }}</div>{% endif %}
+{% if deposit_flag == 'success' and s.state == 'ACCEPTED' %}<div class="flash info" role="status">{{ icon('clock') }}Payment submitted. Waiting for Stripe's confirmation (webhook); reload in a few seconds.</div>{% endif %}
+
 <div class="card">
   <div class="card-head"><h2>Life cycle</h2>
     {% if s.state in ('MANUAL_REVIEW', 'CANCELLED') %}<span class="muted">Off the main path: {{ s.state.replace('_',' ').title() }}</span>{% endif %}</div>
@@ -62,6 +66,57 @@
     </div>
   </div>
 </div>
+
+{% if s.payments_enabled %}
+<div class="card section">
+  <div class="card-head"><div><h2>Payment</h2>
+    <p>On the exporter's Stripe account (test mode). Export rules: buyer name, address outside India and a goods description go on every charge; cards use 3D Secure.</p></div>
+    <span class="chip">Acting as {{ 'exporter' if s.state in ('DRAFT', 'TERMS_APPROVED') else 'importer' }} · sign-in in step 7</span></div>
+  <div class="card-body">
+    {% set t = terms_row.body_json if terms_row else none %}
+    {% if s.state == 'DRAFT' %}
+      <form method="post" action="/ui/shipments/{{ s.id }}/terms" class="terms-form">
+        <label>Incoterm<select name="incoterm">{% for c in ['FCA','CPT','CIP','DAP','DPU','DDP'] %}<option {% if c == 'FCA' %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+        <label>Named place<input type="text" name="place" value="COK airport" required maxlength="120"></label>
+        <label>Range min °C<input type="text" name="range_min" value="0" inputmode="decimal" required></label>
+        <label>Range max °C<input type="text" name="range_max" value="4" inputmode="decimal" required></label>
+        <label>Tolerance (min)<input type="number" name="tolerance_min" value="15" min="0" max="1440" required></label>
+        <label>Deposit %<input type="number" name="deposit_pct" value="30" min="0" max="100" required></label>
+        <label class="check"><input type="checkbox" name="guarantee" value="true"> Exporter guarantees the whole trip</label>
+        <p class="muted small">Tiers (lower-inclusive): 0–60 degree-min 0%, 60 → 3%, 180 → 8%, 480 → 15%, 1200 → 30% (cap). Gap rule: silence over 15 min counts at the last deviation or range max + 4 °C.</p>
+        <button class="btn primary" type="submit">Freeze terms as exporter</button>
+      </form>
+    {% else %}
+      <dl class="kv">
+        <dt>Terms</dt><dd>{% if t %}{{ terms_summary(t) }}{% else %}—{% endif %}</dd>
+        <dt>Terms hash</dt><dd class="mono">{{ s.terms_hash or '—' }}</dd>
+        {% if t %}<dt>Deposit</dt><dd class="num">{{ deposit_of(t) | money(s.currency) }}{% if stripe_refs and stripe_refs.deposit_paid_at %} <span class="chip good">{{ icon('check') }}Paid {{ stripe_refs.deposit_paid_at.strftime('%Y-%m-%d %H:%M') }} UTC</span>{% endif %}</dd>{% endif %}
+        {% if stripe_refs %}
+        <dt>Stripe quote</dt><dd class="mono">{{ stripe_refs.quote_id or '—' }}{% if stripe_refs.quote_status %} <span class="muted">({{ stripe_refs.quote_status }})</span>{% endif %}</dd>
+        <dt>Balance invoice</dt><dd>{% if stripe_refs.invoice_total_minor is not none %}<span class="num"><b>{{ stripe_refs.invoice_total_minor | money(s.currency) }}</b></span>
+            <span class="muted">= {{ s.goods_value_minor | money(s.currency) }} goods − {{ stripe_refs.deposit_minor | money(s.currency) }} deposit · Stripe draft, read back {{ stripe_refs.invoice_checked_at.strftime('%H:%M') }} UTC; temperature adjustment added after verification</span>
+          {% elif stripe_refs.invoice_id %}<span class="num">{{ s.goods_value_minor | money(s.currency) }}</span> <span class="muted">draft; the deposit is deducted when it is paid</span>{% else %}—{% endif %}
+          {% if stripe_refs.invoice_id %}<div class="mono small muted">{{ stripe_refs.invoice_id }}</div>{% endif %}</dd>
+        {% endif %}
+      </dl>
+      <div class="actions">
+      {% if s.state == 'TERMS_APPROVED' %}
+        <form method="post" action="/ui/shipments/{{ s.id }}/quote"><button class="btn primary" type="submit">Create quote in Stripe (exporter)</button></form>
+      {% elif s.state == 'QUOTED' %}
+        <form method="post" action="/ui/shipments/{{ s.id }}/accept">
+          <input type="hidden" name="terms_hash" value="{{ s.terms_hash }}">
+          <p class="small">The importer accepts exactly these terms, hash <span class="mono">{{ s.terms_hash | short(16) }}…</span>. A changed hash is refused.</p>
+          <button class="btn primary" type="submit">Accept terms as importer</button></form>
+      {% elif s.state == 'ACCEPTED' %}
+        <form method="post" action="/ui/shipments/{{ s.id }}/deposit">
+          <p class="small">Test card with 3D Secure: <span class="mono">4000 0027 6000 3184</span>, any future date, any CVC.</p>
+          <button class="btn primary" type="submit">Pay deposit {{ deposit_of(t) | money(s.currency) }} (importer)</button></form>
+      {% endif %}
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
 
 <div class="card section">
   <div class="card-head"><div><h2>Temperature evidence</h2><p>Signed, hash-chained logger readings{% if range_mC %} against the agreed range{% endif %}, split at the scans.</p></div>

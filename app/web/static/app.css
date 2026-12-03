@@ -196,6 +196,20 @@ select:focus, input:focus, button:focus-visible, a:focus-visible {
 .map.tall { height: 560px; }
 .chart-box { position: relative; height: 260px; }
 .chart-box.tall { height: 320px; }
+.flash { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-radius: var(--radius);
+  margin-bottom: 16px; font-size: 13px; }
+.flash svg { flex: none; }
+.flash.good { background: var(--good-wash); color: var(--good-ink); }
+.flash.crit { background: var(--crit-wash); color: var(--crit-ink); }
+.flash.info { background: var(--accent-wash); color: var(--accent-ink); }
+.terms-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.terms-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.terms-form label.check { flex-direction: row; align-items: center; gap: 8px; grid-column: 1 / -1; }
+.terms-form input[type="text"], .terms-form input[type="number"], .terms-form select { width: 100%; min-width: 0; }
+.terms-form p, .terms-form button { grid-column: 1 / -1; }
+.terms-form button { justify-self: start; }
+.actions { margin-top: 14px; }
+.actions p { margin: 0 0 8px; }
 .chart-note { margin: 8px 0 0; font-size: 12px; }
 .small { font-size: 12px; }
 .evidence-stats { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 12px; }
@@ -258,6 +272,7 @@ select:focus, input:focus, button:focus-visible, a:focus-visible {
   .map { height: 340px; }
   .stat .value { font-size: 22px; }
   .chart-box.tall { height: 260px; }
+  .terms-form { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Leaflet overrides */
