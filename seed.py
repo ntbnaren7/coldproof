@@ -136,7 +136,8 @@ def run(conn: psycopg.Connection) -> None:
             # Worked example from HANDOFF 10.3: $8,000 goods.
             create_shipment(conn, exporter_id=EXPORTER_ID, importer_id=IMPORTER_ID,
                             goods_value_minor=800000, currency="usd", actor="seed",
-                            lane_id=DEMO_LANE, shipment_id=DEMO_SHIPMENT_ID)
+                            lane_id=DEMO_LANE, shipment_id=DEMO_SHIPMENT_ID,
+                            is_demo=True)
             audit.append(conn, "seed", "seed.loaded", {"awb": DEMO_AWB})
 
 

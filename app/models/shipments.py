@@ -14,7 +14,8 @@ class InvalidShipment(ValueError):
 
 def create_shipment(conn: psycopg.Connection, *, exporter_id: str, importer_id: str,
                     goods_value_minor: int, currency: str, actor: str,
-                    lane_id: str | None = None, shipment_id: str | None = None) -> dict[str, Any]:
+                    lane_id: str | None = None, shipment_id: str | None = None,
+                    is_demo: bool = False) -> dict[str, Any]:
     # Guard for (new) -> DRAFT: goods value + currency set, integers only (rule 4).
     if not isinstance(goods_value_minor, int) or isinstance(goods_value_minor, bool) \
             or goods_value_minor <= 0:
@@ -32,14 +33,14 @@ def create_shipment(conn: psycopg.Connection, *, exporter_id: str, importer_id: 
     with conn.transaction():
         row = conn.execute(
             "INSERT INTO shipments (id, exporter_id, importer_id, goods_value_minor, currency,"
-            " lane_id, origin_iata, dest_iata, evidence_token)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
+            " lane_id, origin_iata, dest_iata, evidence_token, is_demo)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
             (sid, exporter_id, importer_id, goods_value_minor, currency, lane_id, origin, dest,
-             new_token()),
+             new_token(), is_demo),
         ).fetchone()
         audit.append(conn, actor, "shipment.created", {
             "id": sid, "exporter_id": exporter_id, "importer_id": importer_id,
             "goods_value_minor": goods_value_minor, "currency": currency, "state": "DRAFT",
-            "lane_id": lane_id,
+            "lane_id": lane_id, "is_demo": is_demo,
         }, shipment_id=sid)
     return row
