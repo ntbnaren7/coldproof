@@ -1062,6 +1062,7 @@ Each step must run end to end before the next. If behind, cut from the cut list,
 | 2026-12-03 | Review hardening (step 4): coverage below 50% (or no readings in the window) → REVIEW, so withholding most of a log cannot pass as "just gaps"; every stored record must appear in a `readings.ingested` ledger entry and the audit chain must verify; ingest refused once the shipment is verified (409); one generic 403 for unknown/unpaired ids; 8 MB body cap; a refused batch is recorded only if it contains at least one genuinely signed record (junk leaves no trace), once per batch hash; seq/ts ≤ 2^53−1; signature checks memoised per process. | 8.4, 14 |
 
 ### Known limits of the reference data (state on slides if asked)
+- Open `/ingest/readings` has no rate limiting (behind the tunnel every caller shares one IP). Uploads are signature-authenticated, 8 MB-capped and deduplicated, and junk leaves no trace; production puts flood protection at the edge (Cloudflare rate rules) plus per-device limits. Deferred by owner decision 2026-12-03: operational hardening may wait, trust mechanisms never.
 - COK: OSM has the original "Cargo Terminal" footprint; the Dec 2025 export expansion is not mapped, hence a 250 m buffer. Confirm with the first live handover scan.
 - DXB non-Emirates import cargo: handler terminal not confirmed → unverified → those collections are flagged. Emirates freighter cargo routed via DWC is not mapped (DWC has no cargo footprint in OSM).
 - NBO and JFK: no cargo footprint verified → scans there are flagged until a place is registered.
