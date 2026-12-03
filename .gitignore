@@ -1,0 +1,9 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# logger private keys never leave the "device" (rule 16)
+logger_sim/keys/
+logger_sim/state/
+uploads/

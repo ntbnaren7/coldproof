@@ -1,0 +1,36 @@
+"""Shipment creation: the only way a shipment enters the state machine (state DRAFT)."""
+
+from typing import Any
+
+import psycopg
+
+from app import audit
+from app.ids import new_id, new_token
+
+
+class InvalidShipment(ValueError):
+    pass
+
+
+def create_shipment(conn: psycopg.Connection, *, exporter_id: str, importer_id: str,
+                    goods_value_minor: int, currency: str, actor: str,
+                    shipment_id: str | None = None) -> dict[str, Any]:
+    # Guard for (new) -> DRAFT: goods value + currency set, integers only (rule 4).
+    if not isinstance(goods_value_minor, int) or isinstance(goods_value_minor, bool) \
+            or goods_value_minor <= 0:
+        raise InvalidShipment("goods_value_minor must be a positive integer (minor units)")
+    if not (isinstance(currency, str) and len(currency) == 3 and currency.isalpha()):
+        raise InvalidShipment("currency must be a 3-letter ISO code")
+    currency = currency.lower()
+    sid = shipment_id or new_id("shp")
+    with conn.transaction():
+        row = conn.execute(
+            "INSERT INTO shipments (id, exporter_id, importer_id, goods_value_minor, currency,"
+            " evidence_token) VALUES (%s, %s, %s, %s, %s, %s) RETURNING *",
+            (sid, exporter_id, importer_id, goods_value_minor, currency, new_token()),
+        ).fetchone()
+        audit.append(conn, actor, "shipment.created", {
+            "id": sid, "exporter_id": exporter_id, "importer_id": importer_id,
+            "goods_value_minor": goods_value_minor, "currency": currency, "state": "DRAFT",
+        }, shipment_id=sid)
+    return row

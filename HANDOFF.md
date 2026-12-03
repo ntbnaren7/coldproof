@@ -992,3 +992,22 @@ Each step must run end to end before the next. If behind, cut from the cut list,
 6. **Stripe depth:** Quotes → Checkout deposit → draft invoice → adjustment line → finalise → `invoice.paid`; credit notes; two meters on our account. No Connect needed.
 7. **Demo** (live).
 8. **Why now / why us:** Wealmoor v KLM shows proof at handover wins; cybersecurity background → tamper-evident design; AI eval scores; what's next (hardware-signed loggers, carrier APIs, bank transfers for large balances).
+
+---
+
+## 22. Decisions log (agreed during build; these override earlier sections)
+
+| Date | Decision | Affects |
+|---|---|---|
+| 2026-12-03 | **Legs are cut at the logger's own timestamp on each checkpoint record** (`checkpoints.logger_ts`). Server receipt time is used only for clock sanity (G3) and airline cross-checks (G7). | 10.2 step 2, 9.2 |
+| 2026-12-03 | **A spell longer than `tolerance_s` counts in full** (all of its minutes), not just the minutes beyond the tolerance. Spells shorter than tolerance are ignored. Matches the 10.3 worked example. | 10.2 step 4 |
+| 2026-12-03 | Readings unique on `(shipment_id, device_id, seq)`, not `(device_id, seq)`: the genesis hash binds each chain to one shipment, so seq restarts per shipment. | 7.1 readings |
+| 2026-12-03 | GPS stored and signed as integers `lat_e7` / `lng_e7` (1e-7 degrees) and `accuracy_m`, because canonical JSON forbids floats. | 7.1 checkpoints, 9.3 bundle |
+| 2026-12-03 | One global audit chain; seq is gapless, assigned under a Postgres advisory lock. App DB role has no UPDATE/DELETE/TRUNCATE on `audit_log`, `readings`; triggers block UPDATE/DELETE for everyone (a superuser disabling them is caught by the hash chain). | 7.1 audit_log, rule 20 |
+| 2026-12-03 | Rejected state transitions are written to the audit log on a separate connection (so they survive the caller's rollback). If the caller's own transaction holds the audit lock, they go to the append-only `transition_rejections` table instead. | 13 |
+| 2026-12-03 | Terms rows are frozen by a DB trigger: body/hash never change; approval and acceptance can each be set once. | rule 7, 8 |
+| 2026-12-03 | Repo lives in the `coldproof/` subfolder; one git commit per build step. | 6.1 |
+
+### Open items noticed in seed data
+- Place polygons in `seed.py` are approximate; verify on a map before G6 (step 8).
+- Seed flight COK→DXB is 3 h 15 min (from the 9.5 events); real block time is nearer 4 h. Fix before G8 (step 8) if it matters for the demo.
