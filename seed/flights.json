@@ -1,2 +1,3 @@
-[{"awb":"176-12345675","flight_no":"EK533","sched_dep":"2026-12-05T10:30:00Z","sched_arr":"2026-12-05T13:45:00Z",
-  "actual_dep":"2026-12-05T10:40:00Z","actual_arr":"2026-12-05T13:55:00Z"}]
+[{"awb":"176-12345675","flight_no":"EK531","sched_dep":"2026-12-05T04:10:00Z","sched_arr":"2026-12-05T08:10:00Z",
+  "actual_dep":"2026-12-05T04:22:00Z","actual_arr":"2026-12-05T08:15:00Z",
+  "note":"EK531 COK 09:40 IST -> DXB 12:10 GST per published schedule (2026-12-03); actuals are mock"}]

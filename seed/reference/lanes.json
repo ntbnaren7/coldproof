@@ -1,0 +1,62 @@
+[
+ {
+  "id": "lane_cok_dxb_seafood",
+  "origin_country": "IN",
+  "origin_iata": "COK",
+  "dest_country": "AE",
+  "dest_iata": "DXB",
+  "product": "chilled_seafood",
+  "payments_enabled": true,
+  "note": "Demo lane: Kerala seafood exporter to Dubai importer"
+ },
+ {
+  "id": "lane_blr_ams_flowers",
+  "origin_country": "IN",
+  "origin_iata": "BLR",
+  "dest_country": "NL",
+  "dest_iata": "AMS",
+  "product": "cut_flowers",
+  "payments_enabled": true,
+  "note": "Bengaluru roses to the Dutch flower trade"
+ },
+ {
+  "id": "lane_bom_lhr_produce",
+  "origin_country": "IN",
+  "origin_iata": "BOM",
+  "dest_country": "GB",
+  "dest_iata": "LHR",
+  "product": "fresh_produce",
+  "payments_enabled": true,
+  "note": "Mumbai fresh produce to UK importers"
+ },
+ {
+  "id": "lane_bom_jfk_produce",
+  "origin_country": "IN",
+  "origin_iata": "BOM",
+  "dest_country": "US",
+  "dest_iata": "JFK",
+  "product": "fresh_produce",
+  "payments_enabled": true,
+  "note": "Mumbai fresh produce to US importers"
+ },
+ {
+  "id": "lane_nbo_ams_flowers",
+  "origin_country": "KE",
+  "origin_iata": "NBO",
+  "dest_country": "NL",
+  "dest_iata": "AMS",
+  "product": "cut_flowers",
+  "payments_enabled": false,
+  "note": "Reference lane: Kenyan exporter (needs Stripe availability for the exporter's country)"
+ },
+ {
+  "id": "lane_jfk_dxb_seafood",
+  "origin_country": "US",
+  "origin_iata": "JFK",
+  "dest_country": "AE",
+  "dest_iata": "DXB",
+  "product": "chilled_seafood",
+  "payments_enabled": false,
+  "note": "Reference lane: US exporter (outside this hackathon's Indian Stripe setup)"
+ }
+]

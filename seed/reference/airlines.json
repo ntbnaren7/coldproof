@@ -1,0 +1,38 @@
+[
+ {
+  "awb_prefix": "176",
+  "iata_code": "EK",
+  "name": "Emirates",
+  "verified": true
+ },
+ {
+  "awb_prefix": "141",
+  "iata_code": "FZ",
+  "name": "flydubai",
+  "verified": false
+ },
+ {
+  "awb_prefix": "098",
+  "iata_code": "AI",
+  "name": "Air India",
+  "verified": true
+ },
+ {
+  "awb_prefix": "312",
+  "iata_code": "6E",
+  "name": "IndiGo",
+  "verified": false
+ },
+ {
+  "awb_prefix": "074",
+  "iata_code": "KL",
+  "name": "KLM Royal Dutch Airlines",
+  "verified": true
+ },
+ {
+  "awb_prefix": "125",
+  "iata_code": "BA",
+  "name": "British Airways",
+  "verified": true
+ }
+]

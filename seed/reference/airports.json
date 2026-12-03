@@ -1,0 +1,92 @@
+[
+ {
+  "iata": "COK",
+  "name": "Cochin International Airport",
+  "city": "Kochi",
+  "country": "IN",
+  "lat_e7": 101544600,
+  "lng_e7": 764026600,
+  "source": "osm",
+  "source_ref": "way/254099650"
+ },
+ {
+  "iata": "BLR",
+  "name": "Kempegowda International Airport",
+  "city": "Bengaluru",
+  "country": "IN",
+  "lat_e7": 131975700,
+  "lng_e7": 777062600,
+  "source": "osm",
+  "source_ref": "way/252746837"
+ },
+ {
+  "iata": "BOM",
+  "name": "Chhatrapati Shivaji Maharaj International Airport",
+  "city": "Mumbai",
+  "country": "IN",
+  "lat_e7": 190901500,
+  "lng_e7": 728629100,
+  "source": "osm",
+  "source_ref": "way/22826676"
+ },
+ {
+  "iata": "DXB",
+  "name": "Dubai International Airport",
+  "city": "Dubai",
+  "country": "AE",
+  "lat_e7": 252515600,
+  "lng_e7": 553702000,
+  "source": "osm",
+  "source_ref": "way/1429712446"
+ },
+ {
+  "iata": "DWC",
+  "name": "Al Maktoum International Airport",
+  "city": "Dubai",
+  "country": "AE",
+  "lat_e7": 249092900,
+  "lng_e7": 551714300,
+  "source": "osm",
+  "source_ref": "way/214188740"
+ },
+ {
+  "iata": "AMS",
+  "name": "Amsterdam Airport Schiphol",
+  "city": "Amsterdam",
+  "country": "NL",
+  "lat_e7": 523267800,
+  "lng_e7": 47577700,
+  "source": "osm",
+  "source_ref": "relation/12470437"
+ },
+ {
+  "iata": "LHR",
+  "name": "Heathrow Airport",
+  "city": "London",
+  "country": "GB",
+  "lat_e7": 514677500,
+  "lng_e7": -4547700,
+  "source": "osm",
+  "source_ref": "relation/14001268"
+ },
+ {
+  "iata": "JFK",
+  "name": "John F. Kennedy International Airport",
+  "city": "New York",
+  "country": "US",
+  "lat_e7": 406429100,
+  "lng_e7": -737858100,
+  "source": "osm",
+  "source_ref": "way/158042008"
+ },
+ {
+  "iata": "NBO",
+  "name": "Jomo Kenyatta International Airport",
+  "city": "Nairobi",
+  "country": "KE",
+  "lat_e7": -13169600,
+  "lng_e7": 369329700,
+  "source": "osm",
+  "source_ref": "relation/11951583"
+ }
+]

@@ -832,7 +832,42 @@ Evidence page uses an unguessable token; every query scoped by account.
 
 ---
 
-## 17. Build order (start today) — with acceptance criteria
+## 17A. Two-day build plan (SUPERSEDES section 17 ordering; agreed 2026-12-03)
+
+The window is now **2 days** (Day 1 = 2026-12-03, Day 2 = 2026-12-04). Section 17's acceptance
+criteria still apply to each piece; this table only re-orders and merges steps.
+
+**Workflow for every step:** build → write the step's tests → full suite green → show the owner
+for review → **only after the owner approves**: commit + push to `origin/main`. No commit before
+review. One commit per step.
+
+Order follows dependencies: pure, testable trust core first; Stripe as soon as there is something
+to bill; UI and AI on top of a proven core.
+
+| # | Day | Step | Built from (sec. 17) | Acceptance (all automated tests unless noted) |
+|---|---|---|---|---|
+| 1 | 1 | Skeleton + ledger + state machines | 1 | ✅ done, pushed |
+| 2 | 1 | **Reference data + geofence**: airports, cargo terminals from OpenStreetMap footprints, airlines by AWB prefix, routes with block-time windows, multi-country lanes; geofence engine; AWB check digit | new (pulls G6 forward) | point inside/outside/edge/accuracy cases; every seeded terminal polygon valid + traceable to an OSM id; AWB check digits; demo lane COK→DXB resolves handover + collection terminals by airline |
+| 3 | 1 | Script logger | 2 | chain verifies offline; edit/delete/reorder/swap-shipment breaks it |
+| 4 | 1 | Ingest + verifier core | 3 | clean → pass; each tamper case → fail/review per 8.4 |
+| 5 | 1 | Rules engine (pure) | 6 | worked example exact ($640 / $4,960), FCA carrier leg → $5,600 + claim, DAP both, split at handover, tier boundaries, tolerance, importer leg |
+| 6 | 1 | Stripe money path (sandbox A) | 5 | typed terms → hash → quote → accept → draft invoice → 3DS deposit → webhook (verify, dedupe, re-fetch) → DEPOSIT_PAID; idempotency tests with Stripe mocked + one live sandbox run |
+| 7 | 2 | Live scans (G1–G4, G11, G13) + geofence wired in | 4 | reused / expired code rejected; wrong party rejected; server time stored; scan through HTTPS tunnel on a phone (manual) |
+| 8 | 2 | Finalise + settle + our meters (sandbox B) | 7 + 13 | crash-retry gives one line + one finalisation; invoice.paid → SETTLED → one meter event |
+| 9 | 2 | Guardrails G5, G7, G8, G9 | 8 | section 18.2 table all caught → MANUAL_REVIEW |
+| 10 | 2 | AI gateway + terms drafter + validator (6-doc eval) | 9 + 14 (reduced) | cited proposal; invented citation rejected; conflict → question; injection ignored + logged |
+| 11 | 2 | Explainer (numbers check) + claims agent (pack PDF, letter, send, meter) | 11 + 12 | invented number rejected → facts table; claim send → SENT + meter |
+| 12 | 2 | Dashboard + evidence page (filter by lane / origin / destination country) | 10 | Case A end to end from an uploaded PO (manual) |
+| 13 | 2 | Demo prep: Case A, Case B, tamper replays; dry run | 15 | two clean dry runs (manual) |
+
+**Cut list for 2 days (first → last):** RFC 3161 TSA (G12 external) → airport weather (G9 stretch) →
+explainer Q&A → eval reduced from 12 to 6 doc sets (already applied) → perceptual photo hash (keep
+exact hash) → DAP in the demo (engine still supports it).
+
+**Never cut:** live codes signed into the logger chain; verifier; leg split; idempotent Stripe
+calls; failure → manual review; geofence never falls back to a guessed polygon.
+
+## 17. Build order (original 3-day plan, kept for its acceptance criteria)
 
 Each step must run end to end before the next. If behind, cut from the cut list, never the "never cut" list.
 
@@ -1007,7 +1042,16 @@ Each step must run end to end before the next. If behind, cut from the cut list,
 | 2026-12-03 | Rejected state transitions are written to the audit log on a separate connection (so they survive the caller's rollback). If the caller's own transaction holds the audit lock, they go to the append-only `transition_rejections` table instead. | 13 |
 | 2026-12-03 | Terms rows are frozen by a DB trigger: body/hash never change; approval and acceptance can each be set once. | rule 7, 8 |
 | 2026-12-03 | Repo lives in the `coldproof/` subfolder; one git commit per build step. | 6.1 |
+| 2026-12-03 | **Build window is 2 days** (section 17A). Every step: tests green → owner review → only then commit + push. | 17 |
+| 2026-12-03 | **Geofence places come only from a traceable source**: OSM way ids (`tools/osm_places.py`, ODbL) or on-site registration. A place is used only once `verified_at` is set. No verified place, no GPS, or accuracy > 100 m → **flag**, never pass. No guessed polygons. | 9.2 G6 |
+| 2026-12-03 | Geofence decision uses the GPS accuracy circle: pass if distance + accuracy ≤ buffer; fail if distance − accuracy > buffer; else flag. Buffers: terminals 150–300 m (yards/docks around the building), premises 75 m. | 9.2 G6 |
+| 2026-12-03 | Cargo terminal chosen by **airport + direction + AWB airline prefix** (e.g. Emirates 176 → Emirates SkyCargo at DXB). AWB numbers validated with the IATA mod-7 check digit. | 9.2 G6, 9.5 |
+| 2026-12-03 | **Multi-country lanes** (`lanes` table): 6 lanes from IN, KE, US to AE, NL, GB, US. `payments_enabled` only for Indian-exporter lanes (this build's Stripe setup); others are evidence-only references for the dashboard. Demo = COK→DXB. | 2, 12 |
+| 2026-12-03 | **Routes table for G8**: only COK→DXB is researched (block 3h50–4h30 across Emirates, flydubai, Air India Express, IndiGo; window 3h30–5h00). Other routes are great-circle estimates marked unverified → G8 can only flag them. Mock AWB now follows EK531 (COK 09:40 IST → DXB 12:10 GST); the original 9.5 sample (3h15 flight) was physically too short. | 9.2 G8, 9.5 |
+| 2026-12-03 | Demo premises (fictional exporter/importer) use small **unnamed** OSM industrial plots in Aroor and Al Quoz so no real business is implied. Real customers register premises on site (step 7). | 9.2 G6 |
 
-### Open items noticed in seed data
-- Place polygons in `seed.py` are approximate; verify on a map before G6 (step 8).
-- Seed flight COK→DXB is 3 h 15 min (from the 9.5 events); real block time is nearer 4 h. Fix before G8 (step 8) if it matters for the demo.
+### Known limits of the reference data (state on slides if asked)
+- COK: OSM has the original "Cargo Terminal" footprint; the Dec 2025 export expansion is not mapped, hence a 250 m buffer. Confirm with the first live handover scan.
+- DXB non-Emirates import cargo: handler terminal not confirmed → unverified → those collections are flagged. Emirates freighter cargo routed via DWC is not mapped (DWC has no cargo footprint in OSM).
+- NBO and JFK: no cargo footprint verified → scans there are flagged until a place is registered.
+- Airline prefixes for flydubai (141) and IndiGo (312) not verified; Air India Express prefix unknown.

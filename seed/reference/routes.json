@@ -1,0 +1,104 @@
+[
+ {
+  "origin": "COK",
+  "dest": "DXB",
+  "min_block_s": 12600,
+  "typical_block_s": 15000,
+  "max_block_s": 18000,
+  "verified": true,
+  "checked_on": "2026-12-03",
+  "source": "Published schedules 2026-12-03 (emirates.com, flydubai.com, flightconnections.com, wego, directflights.com): observed block 3h50-4h30; window widened to 3h30-5h00",
+  "operators": [
+   {
+    "airline": "Emirates",
+    "awb_prefix": "176",
+    "flights": [
+     "EK531",
+     "EK533"
+    ],
+    "note": "belly cargo via Emirates SkyCargo DXB"
+   },
+   {
+    "airline": "flydubai",
+    "awb_prefix": "141",
+    "flights": [
+     "FZ454"
+    ],
+    "note": "4x weekly, ~4h14"
+   },
+   {
+    "airline": "Air India Express",
+    "awb_prefix": null,
+    "flights": [
+     "IX505",
+     "IX507",
+     "IX429"
+    ],
+    "note": "~4h30; AWB prefix not confirmed"
+   },
+   {
+    "airline": "IndiGo",
+    "awb_prefix": "312",
+    "flights": [
+     "6E1475"
+    ],
+    "note": "times vary by source"
+   }
+  ]
+ },
+ {
+  "origin": "BLR",
+  "dest": "AMS",
+  "min_block_s": 26040,
+  "typical_block_s": 37260,
+  "max_block_s": 48480,
+  "verified": false,
+  "checked_on": "2026-12-03",
+  "source": "ESTIMATE from great-circle 7694 km at 780 km/h + 30 min; lower bound 0.7x for tailwinds; not checked against schedules (G8 flags until verified)",
+  "operators": []
+ },
+ {
+  "origin": "BOM",
+  "dest": "LHR",
+  "min_block_s": 24480,
+  "typical_block_s": 35040,
+  "max_block_s": 45600,
+  "verified": false,
+  "checked_on": "2026-12-03",
+  "source": "ESTIMATE from great-circle 7212 km at 780 km/h + 30 min; lower bound 0.7x for tailwinds; not checked against schedules (G8 flags until verified)",
+  "operators": []
+ },
+ {
+  "origin": "BOM",
+  "dest": "JFK",
+  "min_block_s": 41700,
+  "typical_block_s": 59580,
+  "max_block_s": 77520,
+  "verified": false,
+  "checked_on": "2026-12-03",
+  "source": "ESTIMATE from great-circle 12531 km at 780 km/h + 30 min; lower bound 0.7x for tailwinds; not checked against schedules (G8 flags until verified)",
+  "operators": []
+ },
+ {
+  "origin": "NBO",
+  "dest": "AMS",
+  "min_block_s": 22800,
+  "typical_block_s": 32580,
+  "max_block_s": 42360,
+  "verified": false,
+  "checked_on": "2026-12-03",
+  "source": "ESTIMATE from great-circle 6679 km at 780 km/h + 30 min; lower bound 0.7x for tailwinds; not checked against schedules (G8 flags until verified)",
+  "operators": []
+ },
+ {
+  "origin": "JFK",
+  "dest": "DXB",
+  "min_block_s": 36780,
+  "typical_block_s": 52560,
+  "max_block_s": 68340,
+  "verified": false,
+  "checked_on": "2026-12-03",
+  "source": "ESTIMATE from great-circle 11002 km at 780 km/h + 30 min; lower bound 0.7x for tailwinds; not checked against schedules (G8 flags until verified)",
+  "operators": []
+ }
+]
