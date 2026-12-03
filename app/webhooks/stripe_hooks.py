@@ -16,11 +16,12 @@ from typing import Any
 import psycopg
 import stripe
 
-from app.billing import money_path
+from app.billing import finalise, money_path
 
 HANDLED = {"checkout.session.completed", "checkout.session.async_payment_succeeded"}
+PAID = {"invoice.paid"}
 RECORDED = {"quote.finalized", "quote.accepted", "invoice.finalized", "invoice.sent",
-            "invoice.paid", "invoice.payment_failed", "credit_note.created", "charge.refunded",
+            "invoice.payment_failed", "credit_note.created", "charge.refunded",
             "checkout.session.expired", "checkout.session.async_payment_failed"}
 
 
@@ -54,6 +55,14 @@ def handle(conn: psycopg.Connection, event: dict[str, Any], account: str,
             # Body is only a hint: which session to look at. record_deposit re-fetches it.
             outcome = money_path.record_deposit(conn, client_for_shipment(sid), obj["id"],
                                                 actor=f"stripe:{account}")
+    elif etype in PAID:
+        sid = (obj.get("metadata") or {}).get("shipment_id")
+        if not isinstance(sid, str) or not obj.get("id"):
+            outcome = "ignored:no_shipment"
+        else:
+            # Body is only a hint: record_paid re-fetches the invoice and checks it is ours.
+            outcome = finalise.record_paid(conn, client_for_shipment(sid), obj["id"],
+                                           actor=f"stripe:{account}")
     elif etype in RECORDED:
         outcome = "recorded"
 

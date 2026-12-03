@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app import auth, db
-from app.billing import money_path, stripe_client
+from app.billing import finalise, money_path, platform, stripe_client
 from app.webhooks import stripe_hooks
 from app.ingest import readings as ingest_mod
 from app.rules import service as rules
@@ -287,4 +287,109 @@ def _process_exporter_event(event: dict) -> Any:
                  str(obj.get("id", ""))[:255], outcome))
             conn.commit()
             return JSONResponse({"outcome": outcome}, status_code=200)
+        if outcome == "processed:settled":
+            send_meters(conn)
     return {"outcome": outcome}
+
+
+def platform_client():
+    """Our own Stripe account (patched in tests)."""
+    return stripe_client.platform_client()
+
+
+def send_meters(conn) -> list:
+    """After commit: push pending usage rows to our account. Never fails the caller."""
+    try:
+        return platform.send_pending(conn, platform_client())
+    except stripe_client.StripeConfigError:
+        return []
+
+
+# --- finalise / settle (step 8) -------------------------------------------------------------
+
+class QueryIn(BaseModel):
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class SignOffIn(BaseModel):
+    basis_hash: str = Field(min_length=64, max_length=64)
+    amount_minor: int = Field(ge=0)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class SellerAdjIn(BaseModel):
+    amount_minor: int = Field(gt=0)
+    reason: str = Field(min_length=5, max_length=300)
+
+
+@router.get("/api/shipments/{shipment_id}/invoice")
+def invoice_basis(shipment_id: str, user=Depends(auth.require_user), conn=Depends(get_conn)):
+    """What the invoice will say (and the hash a party signs off on). Parties + admin only."""
+    s = conn.execute("SELECT * FROM shipments WHERE id = %s", (shipment_id,)).fetchone()
+    if s is None or (user["party"] != "admin" and user["org_id"] not in
+                     (s["exporter_id"], s["importer_id"])):
+        raise HTTPException(404, "shipment not found")
+    def go():
+        b = finalise.basis(conn, shipment_id)
+        return {k: v for k, v in b.items() if k != "adjustment"}
+    return _money(go)
+
+
+@router.post("/shipments/{shipment_id}/finalise")
+def finalise_now(shipment_id: str, end_window_now: bool = False,
+                 user=Depends(auth.require_party("admin")), conn=Depends(get_conn)):
+    """Admin: finalise when the window has ended, or end it now (demo shortcut, audited)."""
+    def go():
+        r = finalise.finalise(conn, exporter_client(conn, shipment_id), shipment_id,
+                              f"user:{user['id']}", end_window_now=end_window_now)
+        conn.commit()
+        return r
+    return _money(go)
+
+
+@router.post("/admin/finalise-due")
+def finalise_due(user=Depends(auth.require_party("admin")), conn=Depends(get_conn)):
+    return {"results": finalise.finalise_due(conn, lambda sid: exporter_client(conn, sid),
+                                             actor=f"user:{user['id']}")}
+
+
+@router.post("/shipments/{shipment_id}/query")
+def formal_query(shipment_id: str, body: QueryIn, user=Depends(auth.require_user),
+                 conn=Depends(get_conn)):
+    def go():
+        r = finalise.raise_query(conn, shipment_id, user["id"], body.reason)
+        conn.commit()
+        return r
+    return _money(go)
+
+
+@router.post("/shipments/{shipment_id}/signoff")
+def sign_off(shipment_id: str, body: SignOffIn, user=Depends(auth.require_user),
+             conn=Depends(get_conn)):
+    def go():
+        r = finalise.sign_off(conn, shipment_id, user["id"], body.basis_hash, body.amount_minor,
+                              body.note)
+        conn.commit()
+        if r["both_signed"]:              # the second signature finalises at once
+            r["invoice"] = finalise.finalise(conn, exporter_client(conn, shipment_id),
+                                             shipment_id, f"user:{user['id']}")
+            conn.commit()
+        return r
+    return _money(go)
+
+
+@router.post("/shipments/{shipment_id}/seller-adjustments")
+def seller_adjustment(shipment_id: str, body: SellerAdjIn, user=Depends(auth.require_user),
+                      conn=Depends(get_conn)):
+    """Before the invoice is issued only: the exporter reduces the price (no credit notes)."""
+    def go():
+        r = finalise.seller_adjustment(conn, shipment_id, user["id"], body.amount_minor,
+                                       body.reason)
+        conn.commit()
+        return r
+    return _money(go)
+
+
+@router.post("/admin/meters/send")
+def meters_send(user=Depends(auth.require_party("admin")), conn=Depends(get_conn)):
+    return {"results": send_meters(conn)}

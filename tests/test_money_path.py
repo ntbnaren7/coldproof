@@ -333,7 +333,7 @@ def test_no_stripe_key_means_clear_503(conn, monkeypatch):
 
 def test_portal_flow_through_the_buttons(client, conn, fake):
     page = client.get("/shipments/shp_demo").text
-    assert "Freeze terms as exporter" in page
+    assert "Freeze terms" in page
     r = client.post("/ui/shipments/shp_demo/terms", data={
         "incoterm": "FCA", "place": "COK airport", "range_min": "0", "range_max": "4",
         "tolerance_min": "15", "deposit_pct": "30"}, follow_redirects=False)
@@ -343,7 +343,7 @@ def test_portal_flow_through_the_buttons(client, conn, fake):
     client.post("/ui/shipments/shp_demo/quote")
     as_user(client, "usr_importer")
     page = client.get("/shipments/shp_demo").text
-    assert "Accept terms as importer" in page and terms_hash(conn) in page
+    assert "Accept terms" in page and terms_hash(conn) in page
     client.post("/ui/shipments/shp_demo/accept", data={"terms_hash": terms_hash(conn)})
     r = client.post("/ui/shipments/shp_demo/deposit", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("https://checkout.stripe.com/")
@@ -373,7 +373,7 @@ def test_page_shows_balance_as_read_back_from_stripe(client, conn, fake):
     post_event(client, completed_event(s["session_id"]))
     assert refs(conn)["invoice_total_minor"] == 560_000
     html = client.get("/shipments/shp_demo").text
-    assert "$5,600.00" in html and "Balance invoice" in html
+    assert "$5,600.00" in html and "Expected balance" in html
     assert count(conn, "audit_log", "action = 'stripe.invoice_total_mismatch'") == 0
 
 

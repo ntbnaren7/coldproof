@@ -2,265 +2,448 @@
 {% from "_macros.html" import icon, state_chip, lane_label, country, result_chip, check_chip %}
 {% block title %}{{ s.id }} · ColdProof{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="/shipments">Shipments</a> / <span class="mono">{{ s.id }}</span></div>
-<div class="page-head">
-  <div>
-    <h1 class="mono" style="font-size:18px">{{ s.id }}</h1>
-    <p>{{ s.exporter_name }} → {{ s.importer_name }}{% if s.origin_iata %} · {{ lane_label(s.origin_iata, s.dest_iata) }} · {{ product_names.get(s.product, s.product) }}{% endif %}</p>
-  </div>
-  <div style="display:flex;gap:8px;align-items:center">
-    {% if s.is_demo %}<span class="chip info" title="Admins may simulate scan locations on this shipment; such scans are labelled">{{ icon('shield') }}Demo shipment</span>{% endif %}
-    {{ state_chip(s.state) }}
-  </div>
-</div>
+{#- ---------------------------------------------------------------- derived view state -- #}
+{% set t = terms_row.body_json if terms_row else none %}
+{% set my_side = 'exporter' if me and me.party == 'exporter' and me.org_id == s.exporter_id else ('importer' if me and me.party == 'importer' and me.org_id == s.importer_id else ('forwarder' if me and me.party == 'forwarder' and me.org_id == s.forwarder_id else none)) %}
+{% set is_admin = me and me.party == 'admin' %}
+{% set f = pricing.facts if pricing else none %}
+{% set replayed = checkpoints | selectattr('replay') | list %}
+{% set by_kind = {} %}{% for c in checkpoints %}{% set _ = by_kind.update({c.kind: c}) %}{% endfor %}
+{% set status = {
+  'DRAFT': ('Drafting the agreement', 'The exporter sets the temperature range, tolerance, deposit and who carries the risk on each leg.'),
+  'TERMS_PROPOSED': ('Terms proposed', 'The exporter is reviewing the proposed terms.'),
+  'TERMS_APPROVED': ('Terms locked', 'The agreement is frozen and fingerprinted. Next, the exporter issues a quote through Stripe.'),
+  'QUOTED': ('Quote awaiting acceptance', 'The importer reviews the exact terms and accepts them. Any change would be refused.'),
+  'ACCEPTED': ('Awaiting deposit', 'Terms accepted. The importer pays the deposit by card with 3-D Secure.'),
+  'DEPOSIT_PAID': ('Ready to dispatch', 'Deposit received. The exporter scans the cargo out at their premises to start the trip.'),
+  'IN_EXPORTER_LEG': ('On the road to the airport', "The exporter's leg: from dispatch until the forwarder takes the cargo at the cargo terminal."),
+  'IN_CARRIER_LEG': ('In the air', 'The airline leg: from handover at origin until the importer collects at destination.'),
+  'IN_IMPORTER_LEG': ('Out for delivery', "The importer's leg: from collection at the destination terminal to their premises."),
+  'DELIVERED': ('Delivered, awaiting verification', 'All four scans are in. The signed temperature log is checked before any money moves.'),
+  'VERIFIED': ('Evidence verified', 'The log checked out. The settlement is being computed from the agreed terms.'),
+  'MANUAL_REVIEW': ('Needs a decision', 'Something did not check out or a party raised a query. Nothing is billed until both parties sign off.'),
+  'IN_REVIEW_WINDOW': ('Settlement under review', 'The settlement is ready. Either party may raise a formal query before the invoice is issued.'),
+  'FINALISED': ('Invoice issued', "The final invoice is on Stripe. The importer pays it on Stripe's secure page."),
+  'SETTLED': ('Paid and settled', 'The balance is paid. This shipment is complete.'),
+  'CANCELLED': ('Cancelled', 'This shipment was cancelled before dispatch.')}.get(s.state, (s.state, '')) %}
+{% set tone = {'MANUAL_REVIEW': 'warn', 'CANCELLED': 'crit', 'SETTLED': 'good', 'FINALISED': 'good'}.get(s.state, 'info') %}
+{% set phase_of = {'DRAFT': 0, 'TERMS_PROPOSED': 0, 'TERMS_APPROVED': 0, 'QUOTED': 0, 'ACCEPTED': 1, 'DEPOSIT_PAID': 2,
+   'IN_EXPORTER_LEG': 2, 'IN_CARRIER_LEG': 2, 'IN_IMPORTER_LEG': 2, 'DELIVERED': 3, 'VERIFIED': 3, 'MANUAL_REVIEW': 3,
+   'IN_REVIEW_WINDOW': 4, 'FINALISED': 4, 'SETTLED': 5, 'CANCELLED': -1} %}
+{% set ph = phase_of.get(s.state, 0) %}
+{% set deposit_amt = deposit_of(t) if t else none %}
+{% set deposit_paid = stripe_refs and stripe_refs.deposit_paid_at %}
 
-{% if flash_ok %}<div class="flash good" role="status">{{ icon('check') }}{{ flash_ok }}</div>{% endif %}
-{% if flash_err %}<div class="flash crit" role="alert">{{ icon('alert') }}{{ flash_err }}</div>{% endif %}
-{% if deposit_flag == 'success' and s.state == 'ACCEPTED' %}<div class="flash info" role="status">{{ icon('clock') }}Payment submitted. Waiting for Stripe's confirmation (webhook); reload in a few seconds.</div>{% endif %}
-
-<div class="card">
-  <div class="card-head"><h2>Life cycle</h2>
-    {% if s.state in ('MANUAL_REVIEW', 'CANCELLED') %}<span class="muted">Off the main path: {{ s.state.replace('_',' ').title() }}</span>{% endif %}</div>
-  <div class="card-body">
-    {% set idx = main_path.index(s.state) if s.state in main_path else -1 %}
-    <div class="stepper" role="list">
-      {% for st in main_path %}
-      <div role="listitem" class="step {{ 'done' if loop.index0 < idx else ('current' if loop.index0 == idx else '') }}"
-           {% if loop.index0 == idx %}aria-current="step"{% endif %}>
-        <span class="pip"></span>{{ st.replace('_', ' ').title() }}</div>
-      {% endfor %}
+{#- --------------------------------------------------------------------------- header -- #}
+<div class="cx-crumbs"><a href="/shipments">Shipments</a><span>/</span><span class="mono">{{ s.id }}</span></div>
+<header class="cx-hero">
+  <div class="cx-hero-main">
+    <div class="cx-eyebrow">
+      {% if s.origin_iata %}<span class="cx-route">{{ s.origin_iata }} <span class="cx-arrow">→</span> {{ s.dest_iata }}</span>
+      <span class="cx-sep">·</span>{{ product_names.get(s.product, s.product) }}<span class="cx-sep">·</span>{{ country_names.get(s.origin_country, s.origin_country) }} to {{ country_names.get(s.dest_country, s.dest_country) }}{% endif %}
+    </div>
+    <h1 class="cx-title">{{ status[0] }}</h1>
+    <p class="cx-lede">{{ status[1] }}</p>
+    <div class="cx-parties">
+      <div><span class="cx-k">Exporter</span>{{ s.exporter_name }}</div>
+      <div><span class="cx-k">Importer</span>{{ s.importer_name }}</div>
+      <div><span class="cx-k">Shipment</span><span class="mono">{{ s.id }}</span></div>
+      {% if s.awb_number %}<div><span class="cx-k">Air waybill</span><span class="mono">{{ s.awb_number }}</span></div>{% endif %}
     </div>
   </div>
-</div>
-
-<div class="grid g-2 section">
-  <div class="card">
-    <div class="card-head"><h2>Agreement</h2></div>
-    <div class="card-body">
-      <dl class="kv">
-        <dt>Goods value</dt><dd class="num">{{ s.goods_value_minor | money(s.currency) }}</dd>
-        <dt>Deposit</dt><dd>{% if s.deposit_pct_bp is not none %}{{ s.deposit_pct_bp / 100 }}%{% else %}<span class="muted">set by terms</span>{% endif %}</dd>
-        <dt>Terms hash</dt><dd class="mono">{% if s.terms_hash %}<span title="{{ s.terms_hash }}">{{ s.terms_hash | short(24) }}…</span>{% else %}<span class="muted">not frozen yet</span>{% endif %}</dd>
-        <dt>AWB</dt><dd class="mono">{{ s.awb_number or '—' }}</dd>
-        <dt>Trust level</dt><dd>{{ s.trust_level }} <span class="muted">(device-signed log)</span></dd>
-        <dt>Lane</dt><dd>{% if s.origin_country %}{{ country(s.origin_country) }} → {{ country(s.dest_country) }}
-          {% if s.payments_enabled %}<span class="chip good">{{ icon('check') }}Payments enabled</span>{% else %}<span class="chip">Evidence only</span>{% endif %}{% else %}—{% endif %}</dd>
-      </dl>
-    </div>
+  <div class="cx-hero-side">
+    <span class="cx-badge {{ tone }}">{{ s.state.replace('_', ' ').title() }}</span>
+    {% if s.is_demo %}<span class="cx-tag">{{ icon('shield', 12) }}Demo shipment</span>{% endif %}
+    {% if replayed %}<span class="cx-tag warn">{{ icon('clock', 12) }}Demo replay</span>{% endif %}
   </div>
+</header>
 
-  <div class="card">
-    <div class="card-head"><div><h2>Scan plan</h2><p>Four live scans split the trip into three legs. Each must happen at a verified place.</p></div></div>
-    <div class="table-wrap">
-    <table>
-      <thead><tr><th>Scan</th><th>By</th><th>Verified place</th></tr></thead>
-      <tbody>
-      {% for kind, party in [('dispatch','Exporter'),('handover','Forwarder'),('collection','Importer'),('delivery','Importer')] %}
-        <tr><td class="nowrap">{{ kind.title() }}</td><td>{{ party }}</td>
-          <td>{% if expected[kind] %}{% for p in expected[kind] %}<div>{{ p.name }}</div>{% endfor %}
-              {% elif kind in ('handover','collection') and not s.awb_number %}<span class="muted">resolved from the AWB airline at handover</span>
-              {% else %}<span class="chip warn">{{ icon('alert') }}None: scan will be flagged</span>{% endif %}</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    </div>
+{% if flash_ok %}<div class="cx-toast good" role="status">{{ icon('check') }}<span>{{ flash_ok }}</span></div>{% endif %}
+{% if flash_err %}<div class="cx-toast crit" role="alert">{{ icon('alert') }}<span>{{ flash_err }}</span></div>{% endif %}
+{% if deposit_flag == 'success' and s.state == 'ACCEPTED' %}<div class="cx-toast info" role="status">{{ icon('clock') }}<span>Payment submitted. Waiting for Stripe to confirm it; refresh in a few seconds.</span></div>{% endif %}
+{% if replayed %}<div class="cx-toast info" role="note">{{ icon('shield') }}<span><b>Demo replay.</b> The scans were played from a scenario through the live scan pipeline using the scenario's times. They are labelled everywhere, including the invoice; the real time is kept in the activity log.</span></div>{% endif %}
+
+{#- -------------------------------------------------------------------------- journey -- #}
+<nav class="cx-journey" aria-label="Shipment progress">
+  {% for label, sub in [('Agreement', 'Terms and quote'), ('Deposit', 'Card, 3-D Secure'), ('Transit', 'Four verified scans'), ('Verification', 'Signed log checked'), ('Invoice', 'Review, then issue'), ('Settled', 'Balance paid')] %}
+  {% set i = loop.index0 %}
+  <div class="cx-phase {{ 'done' if i < ph or s.state == 'SETTLED' else ('current' if i == ph else '') }}{% if i == ph and s.state == 'MANUAL_REVIEW' %} warn{% endif %}" {% if i == ph %}aria-current="step"{% endif %}>
+    <span class="cx-phase-dot">{% if i < ph or (i == ph and s.state == 'SETTLED') %}{{ icon('check', 12) }}{% else %}{{ loop.index }}{% endif %}</span>
+    <span class="cx-phase-text"><b>{{ label }}</b><small>{{ sub }}</small></span>
   </div>
-</div>
+  {% endfor %}
+</nav>
 
-{% if s.payments_enabled %}
-<div class="card section">
-  <div class="card-head"><div><h2>Payment</h2>
-    <p>On the exporter's Stripe account (test mode). Export rules: buyer name, address outside India and a goods description go on every charge; cards use 3D Secure.</p></div>
-    {% set need = 'exporter' if s.state in ('DRAFT', 'TERMS_APPROVED') else 'importer' %}
-    {% set can_act = me and me.party == need and me.org_id == (s.exporter_id if need == 'exporter' else s.importer_id) %}
-    <span class="chip">{{ icon('user') }}{% if me %}{{ me.email }}{% else %}not signed in{% endif %}</span></div>
-  <div class="card-body">
-    {% set t = terms_row.body_json if terms_row else none %}
-    {% if s.state in ('DRAFT', 'TERMS_APPROVED', 'QUOTED', 'ACCEPTED') and not can_act %}
-      <p class="small muted" style="margin:0 0 12px">Next step is for the {{ need }}. <a href="/login?next=/shipments/{{ s.id }}">Sign in as the {{ need }}</a> to continue.</p>
-    {% endif %}
-    {% if s.state == 'DRAFT' and can_act %}
-      <form method="post" action="/ui/shipments/{{ s.id }}/terms" class="terms-form">
-        <label>Incoterm<select name="incoterm">{% for c in ['FCA','CPT','CIP','DAP','DPU','DDP'] %}<option {% if c == 'FCA' %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
-        <label>Named place<input type="text" name="place" value="COK airport" required maxlength="120"></label>
-        <label>Range min °C<input type="text" name="range_min" value="0" inputmode="decimal" required></label>
-        <label>Range max °C<input type="text" name="range_max" value="4" inputmode="decimal" required></label>
-        <label>Tolerance (min)<input type="number" name="tolerance_min" value="15" min="0" max="1440" required></label>
-        <label>Deposit %<input type="number" name="deposit_pct" value="30" min="0" max="100" required></label>
-        <label class="check"><input type="checkbox" name="guarantee" value="true"> Exporter guarantees the whole trip</label>
-        <p class="muted small">Tiers (lower-inclusive): 0–60 degree-min 0%, 60 → 3%, 180 → 8%, 480 → 15%, 1200 → 30% (cap). Gap rule: silence over 15 min counts at the last deviation or range max + 4 °C.</p>
-        <button class="btn primary" type="submit">Freeze terms as exporter</button>
-      </form>
-    {% elif s.state != 'DRAFT' %}
-      <dl class="kv">
-        <dt>Terms</dt><dd>{% if t %}{{ terms_summary(t) }}{% else %}—{% endif %}</dd>
-        <dt>Terms hash</dt><dd class="mono">{{ s.terms_hash or '—' }}</dd>
-        {% if t %}<dt>Deposit</dt><dd class="num">{{ deposit_of(t) | money(s.currency) }}{% if stripe_refs and stripe_refs.deposit_paid_at %} <span class="chip good">{{ icon('check') }}Paid {{ stripe_refs.deposit_paid_at.strftime('%Y-%m-%d %H:%M') }} UTC</span>{% endif %}</dd>{% endif %}
-        {% if stripe_refs %}
-        <dt>Stripe quote</dt><dd class="mono">{{ stripe_refs.quote_id or '—' }}{% if stripe_refs.quote_status %} <span class="muted">({{ stripe_refs.quote_status }})</span>{% endif %}</dd>
-        <dt>Balance invoice</dt><dd>{% if stripe_refs.invoice_total_minor is not none %}<span class="num"><b>{{ stripe_refs.invoice_total_minor | money(s.currency) }}</b></span>
-            <span class="muted">= {{ s.goods_value_minor | money(s.currency) }} goods − {{ stripe_refs.deposit_minor | money(s.currency) }} deposit · Stripe draft, read back {{ stripe_refs.invoice_checked_at.strftime('%H:%M') }} UTC; temperature adjustment added after verification</span>
-          {% elif stripe_refs.invoice_id %}<span class="num">{{ s.goods_value_minor | money(s.currency) }}</span> <span class="muted">draft; the deposit is deducted when it is paid</span>{% else %}—{% endif %}
-          {% if stripe_refs.invoice_id %}<div class="mono small muted">{{ stripe_refs.invoice_id }}</div>{% endif %}</dd>
-        {% endif %}
-      </dl>
-      <div class="actions">
-      {% if not can_act %}{# nothing: the other party acts #}
-      {% elif s.state == 'TERMS_APPROVED' %}
-        <form method="post" action="/ui/shipments/{{ s.id }}/quote"><button class="btn primary" type="submit">Create quote in Stripe (exporter)</button></form>
-      {% elif s.state == 'QUOTED' %}
-        <form method="post" action="/ui/shipments/{{ s.id }}/accept">
-          <input type="hidden" name="terms_hash" value="{{ s.terms_hash }}">
-          <p class="small">The importer accepts exactly these terms, hash <span class="mono">{{ s.terms_hash | short(16) }}…</span>. A changed hash is refused.</p>
-          <button class="btn primary" type="submit">Accept terms as importer</button></form>
-      {% elif s.state == 'ACCEPTED' %}
-        <form method="post" action="/ui/shipments/{{ s.id }}/deposit">
-          <p class="small">Test card with 3D Secure: <span class="mono">4000 0027 6000 3184</span>, any future date, any CVC.</p>
-          <button class="btn primary" type="submit">Pay deposit {{ deposit_of(t) | money(s.currency) }} (importer)</button></form>
-      {% endif %}
+<div class="cx-layout">
+<div class="cx-col-main">
+
+{#- ---------------------------------------------------------------------- next action -- #}
+{% macro waiting(who, what) -%}
+<div class="cx-next-body"><p><b>Waiting for the {{ who }}</b> to {{ what }}.</p>
+{% if not me %}<a class="cx-btn" href="/login?next=/shipments/{{ s.id }}">Sign in to act</a>{% endif %}</div>
+{%- endmacro %}
+<section class="cx-next {{ tone }}" aria-labelledby="next-h">
+  <div class="cx-next-head"><span class="cx-next-icon">{{ icon('route' if ph < 5 else 'check', 18) }}</span><h2 id="next-h">{% if s.state == 'SETTLED' %}Complete{% else %}Next step{% endif %}</h2></div>
+  {% if s.state == 'DRAFT' %}
+    {% if my_side == 'exporter' %}<div class="cx-next-body"><p>Set the agreement terms. Once frozen they are fingerprinted and cannot change without the importer seeing it.</p><a class="cx-btn primary" href="#agreement" data-tab-link="agreement">Set terms</a></div>
+    {% else %}{{ waiting('exporter', 'set the agreement terms') }}{% endif %}
+  {% elif s.state == 'TERMS_APPROVED' %}
+    {% if my_side == 'exporter' %}<div class="cx-next-body"><p>Send the quote to the importer through your Stripe account.</p>
+      <form method="post" action="/ui/shipments/{{ s.id }}/quote"><button class="cx-btn primary" type="submit">Create quote in Stripe</button></form></div>
+    {% else %}{{ waiting('exporter', 'issue the quote') }}{% endif %}
+  {% elif s.state == 'QUOTED' %}
+    {% if my_side == 'importer' %}<div class="cx-next-body"><p>Review the terms in the <a href="#agreement" data-tab-link="agreement">Agreement</a> tab. You accept exactly this version (fingerprint <span class="mono">{{ s.terms_hash | short(12) }}</span>).</p>
+      <form method="post" action="/ui/shipments/{{ s.id }}/accept"><input type="hidden" name="terms_hash" value="{{ s.terms_hash }}"><button class="cx-btn primary" type="submit">Accept terms</button></form></div>
+    {% else %}{{ waiting('importer', 'accept the terms') }}{% endif %}
+  {% elif s.state == 'ACCEPTED' %}
+    {% if my_side == 'importer' %}<div class="cx-next-body"><p>Pay the {{ deposit_amt | money(s.currency) }} deposit on Stripe's secure page. Test card with 3-D Secure: <span class="mono">4000 0027 6000 3184</span>.</p>
+      <form method="post" action="/ui/shipments/{{ s.id }}/deposit"><button class="cx-btn primary" type="submit">Pay deposit {{ deposit_amt | money(s.currency) }}</button></form></div>
+    {% else %}{{ waiting('importer', 'pay the deposit') }}{% endif %}
+  {% elif s.state in ('DEPOSIT_PAID', 'IN_EXPORTER_LEG', 'IN_CARRIER_LEG', 'IN_IMPORTER_LEG') %}
+    {% set nk = {'DEPOSIT_PAID': ('dispatch', 'exporter'), 'IN_EXPORTER_LEG': ('handover', 'forwarder'), 'IN_CARRIER_LEG': ('collection', 'importer'), 'IN_IMPORTER_LEG': ('delivery', 'importer')}[s.state] %}
+    {% if my_side == nk[1] %}<div class="cx-next-body"><p>Make the <b>{{ nk[0] }}</b> scan on your phone at the verified place. It takes a photo, a one-time code signed by the logger, and your location.</p><a class="cx-btn primary" href="/scan/{{ s.id }}">{{ icon('camera') }} Open scanner</a></div>
+    {% else %}{{ waiting(nk[1], 'make the ' ~ nk[0] ~ ' scan') }}{% endif %}
+  {% elif s.state == 'DELIVERED' %}
+    {% if is_admin %}<div class="cx-next-body"><p>Run the final verification of the signed temperature log. A pass computes the settlement; anything else goes to review with nothing billed.</p>
+      <form method="post" action="/ui/shipments/{{ s.id }}/verify"><button class="cx-btn primary" type="submit">Run final verification</button></form></div>
+    {% else %}{{ waiting('ColdProof operator', 'run the final verification') }}{% endif %}
+  {% elif s.state == 'IN_REVIEW_WINDOW' %}
+    <div class="cx-next-body"><p>The settlement is computed.{% if inv and inv.hours_left is not none %} The review window closes in <b>{{ '%.0f' | format(inv.hours_left) }} h</b>{% endif %}; then the invoice is issued automatically. {% if my_side in ('exporter', 'importer') %}If something is wrong, raise a formal query in the <a href="#invoice" data-tab-link="invoice">Invoice</a> tab.{% endif %}</p>
+      {% if is_admin and s.is_demo and demo_mode() %}<form method="post" action="/ui/shipments/{{ s.id }}/finalise"><button class="cx-btn primary" type="submit">End review now and issue invoice</button><small class="cx-hint">Demo only; logged.</small></form>{% endif %}</div>
+  {% elif s.state == 'MANUAL_REVIEW' %}
+    <div class="cx-next-body"><p>Both the exporter and the importer sign off on the amount shown before the invoice is issued.{% if inv %} Signed so far: exporter {{ '✓' if 'exporter' in inv.signed else '—' }}, importer {{ '✓' if 'importer' in inv.signed else '—' }}.{% endif %}</p>
+      {% if my_side in ('exporter', 'importer') and inv %}<a class="cx-btn primary" href="#invoice" data-tab-link="invoice">Review and sign off</a>{% endif %}</div>
+  {% elif s.state == 'FINALISED' %}
+    {% if my_side == 'importer' and stripe_refs.hosted_invoice_url %}<div class="cx-next-body"><p>Pay the balance of <b>{{ stripe_refs.invoice_total_minor | money(s.currency) }}</b> on Stripe's secure invoice page.</p><a class="cx-btn primary" href="{{ stripe_refs.hosted_invoice_url }}" target="_blank" rel="noopener">Pay invoice</a></div>
+    {% else %}{{ waiting('importer', 'pay the invoice') }}{% endif %}
+  {% elif s.state == 'SETTLED' %}
+    <div class="cx-next-body"><p>Paid {{ stripe_refs.amount_paid_minor | money(s.currency) }}{% if stripe_refs.paid_at %} on {{ stripe_refs.paid_at.strftime('%d %b %Y') }}{% endif %}. The evidence and invoice stay available here.</p></div>
+  {% else %}
+    <div class="cx-next-body"><p>No action needed.</p></div>
+  {% endif %}
+</section>
+
+{#- -------------------------------------------------------------------- transit rail -- #}
+<section class="cx-card" aria-labelledby="rail-h">
+  <div class="cx-card-head"><h2 id="rail-h">Journey and responsibility</h2><p>Each scan hands the cargo, and the temperature risk, to the next party.</p></div>
+  {% set legs = {} %}{% if f %}{% for l in f.legs %}{% set _ = legs.update({l.leg: l}) %}{% endfor %}{% endif %}
+  {% set bearer = t.leg_bearer if t else {} %}
+  <div class="cx-rail">
+    {% for kind, place, leg, legname in [('dispatch', 'Exporter premises', 'exporter', "Exporter's leg"), ('handover', 'Origin cargo terminal', 'carrier', 'Air carrier'), ('collection', 'Destination terminal', 'importer', "Importer's leg"), ('delivery', 'Importer premises', none, none)] %}
+      {% set c = by_kind.get(kind) %}
+      <div class="cx-stop {{ 'done' if c else '' }}">
+        <span class="cx-stop-dot">{% if c %}{{ icon('check', 12) }}{% endif %}</span>
+        <div class="cx-stop-text"><b>{{ kind.title() }}</b><small>{{ place }}</small>
+          {% if c %}<small class="mono">{{ c.server_received_at.strftime('%d %b %H:%M') }} UTC</small>{% endif %}</div>
       </div>
+      {% if leg %}{% set l = legs.get(leg) %}
+      <div class="cx-leg {{ 'hot' if l and l.mdm else '' }}">
+        <div class="cx-leg-bar"></div>
+        <div class="cx-leg-text"><b>{{ legname }}</b>
+          <small>Risk: {{ (bearer.get(leg) or '—') | title }}</small>
+          {% if l %}<small class="{{ 'cx-warn-ink' if l.mdm else 'cx-good-ink' }}">{% if l.mdm %}{{ l.counted_minutes }} min out of range · peak {{ l.peak_mC | celsius }}{% else %}Within range{% endif %}</small>{% endif %}
+        </div>
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+</section>
+
+{#- ---------------------------------------------------------------------------- tabs -- #}
+{% set default_tab = 'invoice' if s.state in ('IN_REVIEW_WINDOW', 'MANUAL_REVIEW', 'FINALISED', 'SETTLED') else ('scans' if s.state in ('DEPOSIT_PAID', 'IN_EXPORTER_LEG', 'IN_CARRIER_LEG', 'IN_IMPORTER_LEG') else ('proof' if s.state in ('DELIVERED', 'VERIFIED') else 'agreement')) %}
+<div class="cx-tabs" role="tablist" aria-label="Shipment details" data-default="{{ default_tab }}">
+  {% set n_scans = checkpoints | length %}
+  {% for key, label in [('agreement', 'Agreement'), ('temperature', 'Temperature'), ('scans', 'Scans'), ('invoice', 'Invoice'), ('proof', 'Proof'), ('activity', 'Activity')] %}
+  <button role="tab" type="button" id="tab-{{ key }}" aria-controls="panel-{{ key }}" data-tab="{{ key }}">{{ label }}{% if key == 'scans' %} <span class="cx-count">{{ n_scans }}/4</span>{% elif key == 'proof' %} <span class="cx-dot {{ report.verdict }}"></span>{% endif %}</button>
+  {% endfor %}
+</div>
+
+{#- Agreement ---------------------------------------------------------------------------- #}
+<section class="cx-panel" role="tabpanel" id="panel-agreement" aria-labelledby="tab-agreement">
+  {% if s.state == 'DRAFT' and my_side == 'exporter' and s.payments_enabled %}
+  <div class="cx-card">
+    <div class="cx-card-head"><h2>Set the agreement</h2><p>These terms decide any price adjustment. Once frozen, they are fingerprinted; the importer accepts exactly this version.</p></div>
+    <form method="post" action="/ui/shipments/{{ s.id }}/terms" class="cx-form-grid">
+      <label>Incoterm<select name="incoterm">{% for c in ['FCA','CPT','CIP','DAP','DPU','DDP'] %}<option {% if c == 'FCA' %}selected{% endif %}>{{ c }}</option>{% endfor %}</select><small>Decides who carries the risk on each leg.</small></label>
+      <label>Named place<input type="text" name="place" value="COK airport" required maxlength="120"></label>
+      <label>Deposit (%)<input type="number" name="deposit_pct" value="30" min="0" max="100" required></label>
+      <label>Lowest temperature (°C)<input type="text" name="range_min" value="0" inputmode="decimal" required></label>
+      <label>Highest temperature (°C)<input type="text" name="range_max" value="4" inputmode="decimal" required></label>
+      <label>Tolerance (minutes)<input type="number" name="tolerance_min" value="15" min="0" max="1440" required><small>Short excursions under this are ignored.</small></label>
+      <label class="cx-check"><input type="checkbox" name="guarantee" value="true"> The exporter guarantees the temperature for the whole trip</label>
+      <div class="cx-note">Adjustment tiers by degree-minutes outside the range: under 60 → 0%, 60 → 3%, 180 → 8%, 480 → 15%, 1,200 or more → 30% (cap).</div>
+      <div><button class="cx-btn primary" type="submit">Freeze terms</button></div>
+    </form>
+  </div>
+  {% endif %}
+  <div class="cx-grid-2">
+    <div class="cx-card">
+      <div class="cx-card-head"><h2>Terms in plain words</h2></div>
+      {% if t %}
+      <dl class="cx-dl">
+        <dt>Delivery terms</dt><dd>{{ t.incoterm.code }}, {{ t.incoterm.place }}</dd>
+        <dt>Temperature range</dt><dd>{{ t.range_mC.min | celsius }} to {{ t.range_mC.max | celsius }}</dd>
+        <dt>Tolerance</dt><dd>{{ (t.tolerance_s // 60) }} minutes outside the range is allowed</dd>
+        <dt>Deposit</dt><dd>{{ t.deposit_pct_bp | pct }} = {{ deposit_amt | money(s.currency) }}{% if deposit_paid %} <span class="cx-pill good">{{ icon('check', 11) }}Paid</span>{% endif %}</dd>
+        <dt>Price adjustment</dt><dd>By degree-minutes outside the range, up to {{ t.cap_bp | pct }} of the goods value</dd>
+        <dt>Who carries the risk</dt><dd>{% for leg, who in [('exporter', t.leg_bearer.exporter), ('carrier', t.leg_bearer.carrier), ('importer', t.leg_bearer.importer)] %}{{ {'exporter': "Exporter's leg", 'carrier': 'Air leg', 'importer': "Importer's leg"}[leg] }}: <b>{{ who | title }}</b>{% if not loop.last %} · {% endif %}{% endfor %}</dd>
+        <dt>Review window</dt><dd>{{ (t.review_window_s // 3600) }} hours to query the settlement before invoicing</dd>
+      </dl>
+      {% else %}<div class="cx-empty">{{ icon('clock', 20) }}<p>No terms yet. The exporter sets them first.</p></div>{% endif %}
+    </div>
+    <div class="cx-card">
+      <div class="cx-card-head"><h2>Where each scan must happen</h2><p>A scan outside its verified place is flagged for review.</p></div>
+      <ul class="cx-list">
+      {% for kind, party in [('dispatch','Exporter'),('handover','Forwarder'),('collection','Importer'),('delivery','Importer')] %}
+        <li><span class="cx-list-k">{{ kind.title() }}<small>by the {{ party | lower }}</small></span>
+          <span>{% if expected[kind] %}{% for p in expected[kind] %}{{ p.name }}{% if not loop.last %}<br>{% endif %}{% endfor %}
+          {% elif kind in ('handover','collection') and not s.awb_number %}<span class="cx-muted">Found from the airline on the air waybill</span>
+          {% else %}<span class="cx-warn-ink">No verified place: the scan will be flagged</span>{% endif %}</span></li>
+      {% endfor %}
+      </ul>
+    </div>
+  </div>
+</section>
+
+{#- Temperature --------------------------------------------------------------------------- #}
+<section class="cx-panel" role="tabpanel" id="panel-temperature" aria-labelledby="tab-temperature" hidden>
+  <div class="cx-card">
+    <div class="cx-card-head"><h2>Temperature log</h2><p>Every reading is signed by the logger and chained to the one before it.{% if range_mC %} The band is the agreed range.{% endif %}</p>
+      <div class="cx-chips">{% for d in devices %}<span class="cx-pill">{{ icon('chain', 11) }}<span class="mono">{{ d.device_id }}</span> · {{ d.records }} records{% if d.status != 'active' %} · {{ d.status }}{% endif %}</span>{% endfor %}</div></div>
+    {% if devices and readings_total %}
+    <div class="cx-card-body">
+      <div class="evidence-stats" id="temp-stats" aria-live="polite"></div>
+      <div class="chart-box tall"><canvas id="temp-chart" data-shipment="{{ s.id }}" role="img" aria-label="Logger temperature over time for {{ s.id }}"></canvas></div>
+      <p class="cx-muted chart-note" id="temp-note">{% if not range_mC %}The agreed range is drawn once terms are frozen.{% endif %}</p>
+      <details class="cx-details" id="temp-table-toggle"><summary>All readings</summary><div class="table-wrap" id="temp-table"></div></details>
+    </div>
+    {% elif devices %}<div class="cx-empty">{{ icon('clock', 20) }}<p>Logger <span class="mono">{{ devices[0].device_id }}</span> is paired. Readings appear when it uploads.</p></div>
+    {% else %}<div class="cx-empty">{{ icon('chain', 20) }}<p>No logger paired yet. The exporter pairs one before dispatch.</p></div>{% endif %}
+  </div>
+  {% if f %}
+  <div class="cx-card">
+    <div class="cx-card-head"><h2>What the log means for the price</h2><p>Only the legs the exporter carries the risk for are priced. Computed once from the verified log.</p></div>
+    <div class="table-wrap"><table class="cx-table">
+      <thead><tr><th>Leg</th><th>Risk with</th><th class="r">Out of range</th><th class="r">Peak</th><th class="r">Degree-minutes</th></tr></thead>
+      <tbody>{% for l in f.legs %}<tr><td>{{ {'exporter': "Exporter's leg", 'carrier': 'Air leg', 'importer': "Importer's leg"}[l.leg] }}</td><td>{{ l.bearer | title }}{% if l.bearer == 'exporter' %} <span class="cx-pill info">priced</span>{% endif %}</td>
+        <td class="r num">{{ l.counted_minutes }} min{% if l.gap_minutes %} <span class="cx-muted">+ {{ l.gap_minutes }} gap</span>{% endif %}</td><td class="r num">{{ l.peak_mC | celsius }}</td><td class="r num">{{ l.mdm | degmin }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <div class="cx-card-foot">
+      {% if f.discount_minor %}<p><b>Tier {{ f.tier }}</b>: {{ f.exporter_borne_mdm | degmin }} degree-minutes on the exporter's legs → <b>{{ f.pct_bp | pct }}</b> off the goods value = <b>{{ f.discount_minor | money(f.currency) }}</b>.</p>
+      {% else %}<p>No adjustment: the exporter's legs stayed within the agreed range and tolerance.</p>{% endif %}
+      {% for c in pricing.claims %}<p class="cx-warn-ink">{{ icon('alert', 13) }} Excursion on the {{ c.leg }} leg ({{ c.measured_mdm | degmin }} degree-minutes): a claim is open for the <b>{{ c.bearer }}</b> against the {{ c.against }}. File by {{ c.deadline_at.strftime('%d %b %Y') }}.</p>{% endfor %}
+      {% for r in f.reasons %}<p class="cx-warn-ink">{{ icon('alert', 13) }} {{ r }}</p>{% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</section>
+
+{#- Scans --------------------------------------------------------------------------------- #}
+<section class="cx-panel" role="tabpanel" id="panel-scans" aria-labelledby="tab-scans" hidden>
+  <div class="cx-card">
+    <div class="cx-card-head"><h2>Scans</h2><p>Each scan is timed by our server, bound to the logger by a one-time code, and checked against the verified place.</p>
+      {% if my_side in ('exporter', 'forwarder', 'importer') %}<a class="cx-btn" href="/scan/{{ s.id }}">{{ icon('camera') }} Scan</a>{% endif %}</div>
+    {% if checkpoints %}
+    <ol class="cx-scanlist">
+    {% for c in checkpoints %}
+      <li class="cx-scan">
+        <div class="cx-scan-head"><b>{{ c.kind.title() }}</b><span class="cx-muted">by the {{ c.party }}</span>
+          {% if c.replay %}<span class="cx-pill warn">replay</span>{% endif %}{% if c.location_source == 'simulated' %}<span class="cx-pill info">simulated location</span>{% endif %}
+          <span class="cx-scan-time mono">{{ c.server_received_at.strftime('%d %b %Y, %H:%M:%S') }} UTC</span></div>
+        <div class="cx-scan-checks">
+          <span>Place {% if c.geofence_json %}{{ result_chip(c.geofence_json.result) }} <small class="cx-muted">{{ c.geofence_json.distance_m }} m</small>{% else %}—{% endif %}</span>
+          <span>Location integrity {% if c.integrity_json %}{{ result_chip(c.integrity_json.result) }}{% else %}—{% endif %}</span>
+          {% if c.awb_number and c.kind == 'handover' %}<span>Air waybill <span class="mono">{{ c.awb_number }}</span></span>{% endif %}
+          {% if c.photo_sha256 and me %}<a href="/photos/{{ c.photo_sha256 }}" target="_blank" rel="noopener">View photo</a>{% endif %}
+        </div>
+      </li>
+    {% endfor %}
+    </ol>
+    {% else %}<div class="cx-empty">{{ icon('camera', 20) }}<p>No scans yet. The dispatch scan starts the exporter's leg.</p></div>{% endif %}
+  </div>
+  {% if is_admin and s.is_demo and demo_mode() %}
+  <details class="cx-card cx-admin">
+    <summary><span>{{ icon('shield', 14) }} Demo tools</span><small>Admin only, demo shipments only, always labelled</small></summary>
+    <div class="cx-card-body cx-stack">
+      <form method="post" action="/admin/simulation" class="cx-inline">
+        <input type="hidden" name="shipment_id" value="{{ s.id }}">
+        <label>Arm one simulated location<select name="kind">{% for k in ['dispatch','handover','collection','delivery'] %}<option>{{ k }}</option>{% endfor %}</select></label>
+        <button class="cx-btn" type="submit">Arm for the next scan</button>
+        <small class="cx-hint">The right party still scans; the location is generated inside the verified place. 15 minutes, single use.</small>
+      </form>
+      {% if s.state == 'DEPOSIT_PAID' and not checkpoints and not readings_total %}
+      <form method="post" action="/ui/shipments/{{ s.id }}/replay" class="cx-inline">
+        <label>Replay a scenario<select name="scenario">{% for k in ['case_a','case_b','clean','case_c','tampered'] %}<option>{{ k }}</option>{% endfor %}</select></label>
+        <button class="cx-btn" type="submit">Replay four scans and logger upload</button>
+        <small class="cx-hint">Same scan pipeline with the scenario's times; every scan is labelled replay.</small>
+      </form>
+      {% endif %}
+    </div>
+  </details>
+  {% endif %}
+</section>
+
+{#- Invoice ------------------------------------------------------------------------------- #}
+<section class="cx-panel" role="tabpanel" id="panel-invoice" aria-labelledby="tab-invoice" hidden>
+  {% if inv and (my_side in ('exporter', 'importer') or is_admin) %}{% set b = inv.b %}
+  <div class="cx-card cx-invoice">
+    <div class="cx-card-head"><div><h2>Balance invoice{% if stripe_refs.invoice_number %} <span class="mono cx-muted">{{ stripe_refs.invoice_number }}</span>{% endif %}</h2>
+      <p>Every line comes from stored, signed records. Stripe's own total must match ours to the cent before it is issued.</p></div>
+      {% if s.state == 'SETTLED' %}<span class="cx-badge good">Paid</span>{% elif s.state == 'FINALISED' %}<span class="cx-badge info">Issued</span>{% elif s.state == 'MANUAL_REVIEW' %}<span class="cx-badge warn">Awaiting sign-off</span>{% else %}<span class="cx-badge">Draft · in review</span>{% endif %}</div>
+    <div class="cx-lines">
+      <div class="cx-line"><span>Goods value</span><span class="num">{{ b.goods_minor | money(b.currency) }}</span></div>
+      <div class="cx-line"><span>Less deposit paid</span><span class="num">− {{ b.deposit_minor | money(b.currency) }}</span></div>
+      {% for x in b.sellers %}<div class="cx-line"><span>Seller's adjustment<small>{{ x.reason }}</small></span><span class="num">− {{ x.amount_minor | money(b.currency) }}</span></div>{% endfor %}
+      {% if b.discount_minor %}<div class="cx-line hot"><span>Temperature adjustment, tier {{ b.adjustment.tier }}<small>{{ b.adjustment.pct_bp | pct }} of the goods value, from the verified log</small></span><span class="num">− {{ b.discount_minor | money(b.currency) }}</span></div>{% endif %}
+      <div class="cx-line total"><span>Balance due</span><span class="num">{{ b.total_minor | money(b.currency) }}</span></div>
+    </div>
+    <p class="cx-card-note">{{ b.note }}.</p>
+    <div class="cx-card-foot cx-actions">
+      {% if s.state in ('FINALISED', 'SETTLED') and stripe_refs.hosted_invoice_url %}
+        <a class="cx-btn {% if my_side == 'importer' and s.state == 'FINALISED' %}primary{% endif %}" href="{{ stripe_refs.hosted_invoice_url }}" target="_blank" rel="noopener">{% if s.state == 'FINALISED' and my_side == 'importer' %}Pay invoice{% else %}Open invoice{% endif %}</a>
+        {% if stripe_refs.invoice_pdf %}<a class="cx-btn" href="{{ stripe_refs.invoice_pdf }}" target="_blank" rel="noopener">Download PDF</a>{% endif %}
+      {% endif %}
+      {% if s.state == 'IN_REVIEW_WINDOW' and is_admin and s.is_demo and demo_mode() %}
+        <form method="post" action="/ui/shipments/{{ s.id }}/finalise"><button class="cx-btn primary" type="submit">End review now and issue invoice</button></form>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if s.state == 'MANUAL_REVIEW' %}
+  <div class="cx-card">
+    <div class="cx-card-head"><h2>Sign-off</h2><p>Both parties agree to issue the invoice at exactly <b>{{ b.total_minor | money(b.currency) }}</b>. If the amount changes, earlier sign-offs no longer count.</p></div>
+    <div class="cx-signoffs">
+      {% for party in ['exporter', 'importer'] %}<div class="cx-signoff {{ 'done' if party in inv.signed else '' }}"><span class="cx-stop-dot">{% if party in inv.signed %}{{ icon('check', 12) }}{% endif %}</span><div><b>{{ party | title }}</b><small>{% if party in inv.signed %}Signed {{ inv.signed[party].created_at.strftime('%d %b %H:%M') }} UTC{% else %}Waiting{% endif %}</small></div></div>{% endfor %}
+    </div>
+    {% if my_side in ('exporter', 'importer') and my_side not in inv.signed and b.total_minor >= 0 %}
+    <form method="post" action="/ui/shipments/{{ s.id }}/signoff" class="cx-card-foot cx-stack">
+      <input type="hidden" name="basis_hash" value="{{ b.hash }}"><input type="hidden" name="amount_minor" value="{{ b.total_minor }}">
+      <label>Note (optional)<input type="text" name="note" maxlength="2000" placeholder="Anything the other party should know"></label>
+      <div><button class="cx-btn primary" type="submit">Sign off {{ b.total_minor | money(b.currency) }} as {{ my_side }}</button></div>
+    </form>
     {% endif %}
   </div>
-</div>
-{% endif %}
+  {% endif %}
 
-<div class="card section">
-  <div class="card-head"><div><h2>Temperature evidence</h2><p>Signed, hash-chained logger readings{% if range_mC %} against the agreed range{% endif %}, split at the scans.</p></div>
-    {% for d in devices %}<span class="chip">{{ icon('chain') }}<span class="mono">{{ d.device_id }}</span>&nbsp;· {{ d.position }} · {{ d.records }} records{% if d.status != 'active' %} · {{ d.status }}{% endif %}</span>{% endfor %}</div>
-  {% if devices and readings_total %}
-  <div class="card-body">
-    <div class="evidence-stats" id="temp-stats" aria-live="polite"></div>
-    <div class="chart-box tall"><canvas id="temp-chart" data-shipment="{{ s.id }}" role="img"
-         aria-label="Logger temperature over time for {{ s.id }}"></canvas></div>
-    <p class="muted chart-note" id="temp-note">{% if not range_mC %}The agreed range is drawn once terms are frozen; no range is assumed before that.{% endif %}</p>
-    <details class="table-toggle" id="temp-table-toggle"><summary>Readings table</summary><div class="table-wrap" id="temp-table"></div></details>
+  {% if s.state == 'IN_REVIEW_WINDOW' and my_side in ('exporter', 'importer') and inv.window_open %}
+  <details class="cx-card cx-admin">
+    <summary><span>{{ icon('alert', 14) }} Raise a formal query</span><small>Pauses the invoice until both parties sign off</small></summary>
+    <form method="post" action="/ui/shipments/{{ s.id }}/query" class="cx-card-body cx-stack">
+      <label>What is wrong with this settlement?<textarea name="reason" rows="3" minlength="5" maxlength="2000" required></textarea></label>
+      <div><button class="cx-btn" type="submit">Raise query as {{ my_side }}</button></div>
+    </form>
+  </details>
+  {% endif %}
+
+  {% if inv.queries or inv.sellers %}
+  <div class="cx-card">
+    <div class="cx-card-head"><h2>Queries and corrections</h2></div>
+    <ul class="cx-list">
+      {% for q in inv.queries %}<li><span class="cx-list-k">Query<small>{{ q.party }} · {{ q.created_at.strftime('%d %b %H:%M') }}</small></span><span>{{ q.reason }}</span></li>{% endfor %}
+      {% for c in inv.sellers %}<li><span class="cx-list-k">Price reduced<small>exporter · {{ c.created_at.strftime('%d %b %H:%M') }}</small></span><span>− {{ c.amount_minor | money(s.currency) }}. {{ c.reason }}</span></li>{% endfor %}
+    </ul>
   </div>
-  {% elif devices %}
-  <div class="empty"><strong>No logger readings yet</strong>Logger <span class="mono">{{ devices[0].device_id }}</span> is paired. The chart appears when it uploads its signed chain.</div>
+  {% endif %}
+
+  {% if s.state in ('IN_REVIEW_WINDOW', 'MANUAL_REVIEW') and my_side == 'exporter' and not stripe_refs.finalising_at %}
+  <details class="cx-card cx-admin">
+    <summary><span>{{ icon('alert', 14) }} Reduce the price before issuing</span><small>Seller's adjustment · only possible before the invoice is sent</small></summary>
+    <form method="post" action="/ui/shipments/{{ s.id }}/seller-adjustment" class="cx-card-body cx-form-grid">
+      <label>Amount to take off (USD)<input type="text" name="amount" inputmode="decimal" required maxlength="20" placeholder="100.00"><small>At most {{ b.total_minor | money(b.currency) }}.</small></label>
+      <label style="grid-column: span 2">Reason (shown on the invoice)<input type="text" name="reason" minlength="5" maxlength="300" required placeholder="e.g. Two cartons arrived soft, agreed with the importer"></label>
+      <div class="cx-note">This adds a line to the invoice and cannot be undone. {% if s.state == 'MANUAL_REVIEW' %}Both parties then sign off again on the new amount.{% else %}The invoice is issued with it when the review window ends.{% endif %} Once the invoice is sent, the amount can no longer be changed.</div>
+      <div><button class="cx-btn" type="submit">Reduce the price</button></div>
+    </form>
+  </details>
+  {% endif %}
+  {% elif inv %}
+  <div class="cx-card"><div class="cx-empty">{{ icon('shield', 20) }}<p>The invoice is visible to the exporter and the importer only.</p>{% if not me %}<a class="cx-btn" href="/login?next=/shipments/{{ s.id }}">Sign in</a>{% endif %}</div></div>
   {% else %}
-  <div class="empty"><strong>No logger paired</strong>The exporter pairs a registered logger before dispatch.</div>
+  <div class="cx-card"><div class="cx-empty">{{ icon('clock', 20) }}<p>The balance invoice is prepared after delivery and verification.</p></div></div>
   {% endif %}
+</section>
+
+{#- Proof --------------------------------------------------------------------------------- #}
+<section class="cx-panel" role="tabpanel" id="panel-proof" aria-labelledby="tab-proof" hidden>
+  {% set passed = report.checks.values() | select('equalto', 'pass') | list | length %}
+  <div class="cx-card">
+    <div class="cx-card-head"><div><h2>Evidence check</h2>
+      <p>{% if latest_verification %}Final verification on {{ latest_verification.at.strftime('%d %b %Y, %H:%M') }} UTC{% if matches_stored %}; the evidence is unchanged since{% endif %}.{% else %}Live preview, re-checked from the signed records on every visit. The final check runs after delivery.{% endif %}</p></div>
+      {{ check_chip(report.verdict) }}</div>
+    <div class="cx-verdict {{ report.verdict }}">
+      <div class="cx-verdict-num">{{ passed }}<small>/{{ report.checks | length }}</small></div>
+      <p>{% if report.verdict == 'pass' %}All checks passed. Every reading is signed by the paired logger, linked in an unbroken chain, and matches what was stored.{% elif report.verdict == 'pending' %}Waiting for delivery before the final check.{% else %}Some checks did not pass. The shipment goes to review and nothing is billed from this log.{% endif %}</p>
+    </div>
+    <div class="table-wrap"><table class="cx-table">
+      <thead><tr><th>Check</th><th>Result</th></tr></thead>
+      <tbody>{% for key, label in checks.items() %}<tr><td>{{ label }}</td><td>{{ check_chip(report.checks[key]) }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if report.findings %}
+    <details class="cx-details cx-card-foot"><summary>{{ report.findings | length }} finding{{ 's' if report.findings | length != 1 }}</summary>
+      <ul class="cx-findings">{% for fd in report.findings[:30] %}<li>{{ check_chip(fd.severity) }}<div>{{ fd.detail }}<small class="mono cx-muted">{{ checks[fd.check] }}{% if fd.seq is not none %} · seq {{ fd.seq }}{% endif %}</small></div></li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+  </div>
+  <div class="cx-card">
+    <div class="cx-card-head"><h2>Fingerprints</h2><p>Anyone holding these values can later prove that the terms, the log and the invoice were not changed.</p></div>
+    <dl class="cx-dl cx-fp">
+      {% macro fp(label, value) -%}{% if value %}<dt>{{ label }}</dt><dd><code title="{{ value }}">{{ value | short(20) }}…</code><button type="button" class="cx-copy" data-copy="{{ value }}" aria-label="Copy {{ label }}">Copy</button></dd>{% endif %}{%- endmacro %}
+      {{ fp('Terms', s.terms_hash) }}
+      {{ fp('Evidence input', report.input_hash) }}
+      {% for c in checkpoints %}{{ fp(c.kind.title() ~ ' chain head', c.chain_head) }}{% endfor %}
+      {% if inv %}{{ fp('Invoice basis', inv.b.hash) }}{% endif %}
+      {% if stripe_refs %}{{ fp('Stripe quote', stripe_refs.quote_id) }}{{ fp('Stripe invoice', stripe_refs.invoice_id) }}{% endif %}
+      <dt>Trust level</dt><dd>{{ s.trust_level }} · device-signed log</dd>
+      <dt>Rules</dt><dd class="mono">{{ report.rules_version }}</dd>
+    </dl>
+  </div>
+</section>
+
+{#- Activity ------------------------------------------------------------------------------ #}
+<section class="cx-panel" role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" hidden>
+  <div class="cx-card">
+    <div class="cx-card-head"><h2>Activity</h2><p>Every action on this shipment, from the tamper-evident ledger.</p><a href="/audit">Full ledger</a></div>
+    {% include "partials/audit_table.html" %}
+  </div>
+</section>
 </div>
 
-{% if pricing %}{% set f = pricing.facts %}
-<div class="card section">
-  <div class="card-head"><div><h2>Settlement</h2>
-    <p>Computed once by <span class="mono">{{ f.rules_version }}</span> from the verified readings and the frozen terms. Only legs the exporter bears are priced.</p></div>
-    {% if f.needs_manual_review %}<span class="chip warn">{{ icon('alert') }}Manual review</span>{% elif f.discount_minor %}<span class="chip warn">{{ icon('alert') }}Adjusted</span>{% else %}<span class="chip good">{{ icon('check') }}No adjustment</span>{% endif %}
-  </div>
-  <div class="grid g-2 verify-grid">
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Leg</th><th>Bearer</th><th class="r">Counted</th><th class="r">Peak</th><th class="r">Degree-min</th></tr></thead>
-        <tbody>
-        {% for l in f.legs %}
-          <tr><td>{{ l.leg.title() }}</td><td>{{ l.bearer.title() }}{% if l.bearer == 'exporter' %} <span class="chip info">priced</span>{% endif %}</td>
-            <td class="r num nowrap">{{ l.counted_minutes }} min{% if l.gap_minutes %} <span class="muted">+ {{ l.gap_minutes }} min gap</span>{% endif %}</td>
-            <td class="r num nowrap">{{ l.peak_mC | celsius }}</td>
-            <td class="r num">{{ l.mdm | degmin }}</td></tr>
-        {% endfor %}
-        </tbody>
-      </table>
+{#- --------------------------------------------------------------------- money aside -- #}
+<aside class="cx-col-side" aria-label="Money summary">
+  <div class="cx-card cx-money">
+    <div class="cx-card-head"><h2>Money</h2>{% if s.payments_enabled %}<span class="cx-pill">{{ icon('shield', 11) }}Stripe test mode</span>{% else %}<span class="cx-pill">Evidence only</span>{% endif %}</div>
+    <div class="cx-money-body">
+      <div class="cx-mrow"><span>Goods value</span><b class="num">{{ s.goods_value_minor | money(s.currency) }}</b></div>
+      <div class="cx-mrow"><span>Deposit{% if t %} ({{ t.deposit_pct_bp | pct }}){% endif %}</span>
+        <span class="num">{% if deposit_amt is not none %}− {{ deposit_amt | money(s.currency) }}{% else %}—{% endif %}
+          {% if deposit_paid %}<small class="cx-good-ink">{{ icon('check', 11) }} paid</small>{% elif deposit_amt %}<small class="cx-muted">not yet paid</small>{% endif %}</span></div>
+      <div class="cx-mrow"><span>Temperature adjustment</span>
+        <span class="num">{% if f %}{% if f.discount_minor %}<span class="cx-warn-ink">− {{ f.discount_minor | money(f.currency) }}</span>{% else %}<span class="cx-good-ink">None</span>{% endif %}{% elif latest_verification and latest_verification.verdict != 'pass' %}<span class="cx-muted">None (evidence not verified)</span>{% else %}<span class="cx-muted">after verification</span>{% endif %}</span></div>
+      <div class="cx-mrow total"><span>{% if s.state == 'SETTLED' %}Balance paid{% elif s.state == 'FINALISED' %}Balance due{% else %}Expected balance{% endif %}</span>
+        <b class="num">{% if inv %}{{ inv.b.total_minor | money(s.currency) }}{% elif f %}{{ f.balance_due_minor | money(f.currency) }}{% elif stripe_refs and stripe_refs.invoice_total_minor is not none %}{{ stripe_refs.invoice_total_minor | money(s.currency) }}{% elif deposit_amt is not none %}{{ (s.goods_value_minor - deposit_amt) | money(s.currency) }}{% else %}{{ s.goods_value_minor | money(s.currency) }}{% endif %}</b></div>
     </div>
-    <div class="findings">
-      <dl class="kv">
-        <dt>Goods value</dt><dd class="num">{{ f.goods_value_minor | money(f.currency) }}</dd>
-        <dt>Deposit (per terms)</dt><dd class="num">− {{ f.deposit_minor | money(f.currency) }}</dd>
-        <dt>Adjustment</dt><dd class="num">− {{ f.discount_minor | money(f.currency) }} <span class="muted">tier {{ f.tier }} · {{ f.pct_bp | pct }} of goods · {{ f.exporter_borne_mdm | degmin }} degree-min</span></dd>
-        <dt>Balance due</dt><dd class="num"><b>{{ f.balance_due_minor | money(f.currency) }}</b></dd>
-      </dl>
-      {% for c in pricing.claims %}
-      <p class="small" style="margin:12px 0 0">{{ icon('alert') }} Claim for the <b>{{ c.bearer }}</b> against the {{ c.against }} on the {{ c.leg }} leg ({{ c.measured_mdm | degmin }} degree-min measured). Deadline {{ c.deadline_at.strftime('%Y-%m-%d') }} · {{ c.status.title() }}</p>
-      {% endfor %}
-      {% for r in f.reasons %}<p class="small" style="margin:12px 0 0">{{ icon('alert') }} {{ r }}</p>{% endfor %}
+    {% if stripe_refs and stripe_refs.invoice_id %}
+    <div class="cx-money-foot">
+      <span>{% if s.state == 'SETTLED' %}{{ icon('check', 12) }} Paid {{ stripe_refs.paid_at.strftime('%d %b') if stripe_refs.paid_at }}{% elif s.state == 'FINALISED' %}Invoice issued{% if stripe_refs.finalized_at %} {{ stripe_refs.finalized_at.strftime('%d %b') }}{% endif %}{% else %}Invoice is a Stripe draft{% endif %}</span>
+      {% if s.state in ('FINALISED', 'SETTLED') and (my_side in ('exporter', 'importer') or is_admin) and stripe_refs.hosted_invoice_url %}<a href="{{ stripe_refs.hosted_invoice_url }}" target="_blank" rel="noopener">Open</a>{% endif %}
     </div>
+    {% endif %}
   </div>
-</div>
-{% endif %}
-
-<div class="card section">
-  <div class="card-head">
-    <div><h2>Verification</h2>
-      <p>{% if matches_stored %}Same result as the stored final run: the evidence has not changed since.{% elif report.final %}Recomputed now from the signed records; the stored final run below is the one that counts.{% else %}Preview: re-checked from the signed records on every page load. The final run happens at delivery.{% endif %}
-         Rules <span class="mono">{{ report.rules_version }}</span>, input hash <span class="mono" title="{{ report.input_hash }}">{{ report.input_hash | short(12) }}…</span></p></div>
-    <div class="row">{{ check_chip(report.verdict) }}
-    {% if me and me.party == 'admin' and s.state == 'DELIVERED' %}
-      <form method="post" action="/ui/shipments/{{ s.id }}/verify"><button class="btn primary" type="submit">Run final verification</button></form>
-    {% endif %}</div>
+  <div class="cx-card">
+    <div class="cx-card-head"><h2>Trust</h2></div>
+    <ul class="cx-trust">
+      <li class="{{ 'ok' if s.terms_hash else '' }}">{{ icon('check' if s.terms_hash else 'dot', 13) }}Terms fingerprinted</li>
+      <li class="{{ 'ok' if devices else '' }}">{{ icon('check' if devices else 'dot', 13) }}Logger paired and signing</li>
+      <li class="{{ 'ok' if checkpoints | length == 4 else '' }}">{{ icon('check' if checkpoints | length == 4 else 'dot', 13) }}{{ checkpoints | length }} of 4 scans recorded</li>
+      <li class="{{ 'ok' if latest_verification and latest_verification.verdict == 'pass' else ('bad' if latest_verification else '') }}">{{ icon('check' if latest_verification and latest_verification.verdict == 'pass' else ('alert' if latest_verification else 'dot'), 13) }}{% if latest_verification %}Final check: {{ latest_verification.verdict }}{% else %}Final check after delivery{% endif %}</li>
+    </ul>
+    <p class="cx-card-note"><a href="#proof" data-tab-link="proof">See the proof</a></p>
   </div>
-  {% if latest_verification %}
-  <div class="card-body" style="padding-bottom:0">
-    <p class="muted" style="margin:0">Stored run <span class="mono">{{ latest_verification.id }}</span> at {{ latest_verification.at.strftime('%Y-%m-%d %H:%M:%S') }} UTC: {{ check_chip(latest_verification.verdict) }}</p>
-  </div>
-  {% endif %}
-  <div class="grid g-2 verify-grid">
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Check</th><th>Result</th></tr></thead>
-        <tbody>
-        {% for key, label in checks.items() %}
-          <tr><td>{{ label }}</td><td>{{ check_chip(report.checks[key]) }}</td></tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <div class="findings">
-      <h3>Findings</h3>
-      {% set shown = report.findings[:30] %}
-      {% if shown %}
-      <ul class="finding-list">
-        {% for f in shown %}
-        <li>{{ check_chip(f.severity) }}<div><div>{{ f.detail }}</div>
-          <div class="muted mono small">{{ checks[f.check] }}{% if f.device_id %} · {{ f.device_id }}{% endif %}{% if f.seq is not none %} · seq {{ f.seq }}{% endif %}</div></div></li>
-        {% endfor %}
-      </ul>
-      {% if report.findings | length > 30 %}<p class="muted small">{{ report.findings | length - 30 }} more not shown.</p>{% endif %}
-      {% else %}
-      <p class="muted">None. Every record is signed by the paired logger, linked from genesis and matches the ledger.</p>
-      {% endif %}
-      {% if report.gaps %}<p class="muted small">{{ report.gaps | length }} gap(s) handed to the terms' gap rule.</p>{% endif %}
-    </div>
-  </div>
-</div>
-
-<div class="card section" id="scans">
-  <div class="card-head"><div><h2>Scans</h2><p>Server-timed, logger-bound, with location integrity signals.</p></div>
-    {% if me and me.party != 'admin' %}<a class="btn" href="/scan/{{ s.id }}">{{ icon('camera') }} Scan</a>{% endif %}</div>
-  {% if me and me.party == 'admin' and s.is_demo and demo_mode() %}
-  <form method="post" action="/admin/simulation" class="card-body row sim-form">
-    <input type="hidden" name="shipment_id" value="{{ s.id }}">
-    <label class="field">Arm one simulated location (admin, demo only)<select name="kind">{% for k in ['dispatch','handover','collection','delivery'] %}<option>{{ k }}</option>{% endfor %}</select></label>
-    <button class="btn" type="submit">Arm for the next scan</button>
-    <p class="muted small" style="margin:0">The right party still scans; the location is generated inside the verified place and labelled simulated. Expires in 15 min, single use.</p>
-  </form>
-  {% endif %}
-  {% if checkpoints %}
-  <div class="table-wrap">
-  <table>
-    <thead><tr><th>Scan</th><th>By</th><th>Server time</th><th>Location</th><th>Integrity</th><th>Chain head</th></tr></thead>
-    <tbody>
-    {% for c in checkpoints %}
-      <tr><td>{{ c.kind.title() }}</td><td>{{ c.party }}</td>
-        <td class="num nowrap">{{ c.server_received_at.strftime('%Y-%m-%d %H:%M:%S') }} UTC</td>
-        <td>{% if c.geofence_json %}{{ result_chip(c.geofence_json.result) }} <span class="muted">{{ c.geofence_json.distance_m }} m</span>{% else %}<span class="muted">—</span>{% endif %}
-            {% if c.location_source == 'simulated' %}<span class="chip info">Simulated location</span>{% endif %}</td>
-        <td>{% if c.integrity_json %}{{ result_chip(c.integrity_json.result) }}{% else %}<span class="muted">—</span>{% endif %}</td>
-        <td class="mono">{{ c.chain_head | short(12) }}…{% if c.photo_sha256 and me %} <a href="/photos/{{ c.photo_sha256 }}" target="_blank" rel="noopener">photo</a>{% endif %}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% else %}
-  <div class="empty"><strong>No scans yet</strong>The dispatch scan opens the exporter's leg.</div>
-  {% endif %}
-</div>
-
-<div class="card section">
-  <div class="card-head"><div><h2>Audit trail</h2><p>Entries from the hash-chained ledger for this shipment.</p></div><a href="/audit">Full ledger</a></div>
-  {% include "partials/audit_table.html" %}
+</aside>
 </div>
 {% endblock %}
 {% block scripts %}
+<script src="/static/console.js" defer></script>
 {% if devices and readings_total %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
 <script src="/static/temp_chart.js" defer></script>

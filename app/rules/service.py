@@ -149,6 +149,9 @@ def _run(conn: psycopg.Connection, shipment_id: str, actor: str) -> tuple[dict, 
         }, shipment_id=shipment_id)
         trigger = "rules_need_review" if result.needs_manual_review else "rules_done"
         shipment_machine.fire(conn, shipment_id, trigger, actor, {"adjustment_id": aid})
+        if trigger == "rules_done":
+            from app.billing import finalise
+            finalise.open_review_window(conn, shipment_id, t["body_json"]["review_window_s"])
     return row, True
 
 

@@ -22,7 +22,7 @@ def client(conn):
 @pytest.mark.parametrize("path, text", [
     ("/", "Ledger integrity"),
     ("/shipments", "shp_demo"),
-    ("/shipments/shp_demo", "Scan plan"),
+    ("/shipments/shp_demo", "Where each scan must happen"),
     ("/lanes", "Flight-time window per route"),
     ("/places", "Test a scan location"),
     ("/audit", "Chain verified"),
@@ -63,7 +63,7 @@ def test_shipment_detail(client):
     assert "Demo shipment" in html
     assert "Emirates SkyCargo" not in html          # no AWB yet: resolved at handover
     assert "Demo packhouse" in html and "Demo cold store" in html
-    assert "No logger paired" in html and "Preview" in html
+    assert "No logger paired" in html and "Live preview" in html
     assert client.get("/shipments/shp_missing").status_code == 404
 
 

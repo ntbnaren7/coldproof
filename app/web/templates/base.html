@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}ColdProof{% endblock %}</title>
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/console.css">
   <script>
     try { const t = localStorage.getItem("cp-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
   </script>
   <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
   {% block head %}{% endblock %}
 </head>
-<body>
+<body class="ui-console">
 <div class="shell">
   <aside class="side">
     <div class="brand">

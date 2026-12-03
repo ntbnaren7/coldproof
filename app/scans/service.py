@@ -161,7 +161,9 @@ def logger_sim_sign(conn, user: dict, sid: str, code: str) -> dict:
 
 # --- demo: admin arms one simulated location -------------------------------------------------
 
-def arm_simulation(conn, admin: dict, sid: str, kind: str) -> dict:
+def arm_simulation(conn, admin: dict, sid: str, kind: str, awb_number: str | None = None) -> dict:
+    """`awb_number` only picks the airline's terminal for a handover not yet scanned; the scan
+    itself still carries (and is checked against) its own AWB."""
     if admin["party"] != "admin":
         raise ScanRejected(403, "admin_only", "only an admin can arm a simulated location")
     if not settings.demo_mode:
@@ -169,7 +171,7 @@ def arm_simulation(conn, admin: dict, sid: str, kind: str) -> dict:
     s = _shipment(conn, sid)
     if not s["is_demo"]:
         raise ScanRejected(403, "not_demo", "simulation only on demo shipments")
-    places = reference.expected_places(conn, s, kind, s["awb_number"])
+    places = reference.expected_places(conn, s, kind, s["awb_number"] or awb_number)
     if not places:
         raise ScanRejected(409, "no_place", f"no verified place for the {kind} scan to simulate")
     with conn.transaction():
@@ -206,9 +208,11 @@ def _reject(conn, user: dict, sid: str | None, e: ScanRejected) -> ScanRejected:
 
 
 def submit_scan(conn, user: dict, bundle_text: str, bundle_sig: str, photo: bytes,
-                network_country: str | None = None) -> dict:
+                network_country: str | None = None, *, replay_ts: int | None = None) -> dict:
+    """`replay_ts` is for the labelled demo replay only (app/demo/replay.py; never reachable
+    from HTTP): the scan is stored with the scenario's server time and labelled replay."""
     try:
-        return _submit(conn, user, bundle_text, bundle_sig, photo, network_country)
+        return _submit(conn, user, bundle_text, bundle_sig, photo, network_country, replay_ts)
     except ScanRejected as e:
         sid = None
         try:
@@ -255,11 +259,19 @@ def _parse_bundle(bundle_text: str) -> dict:
     return b
 
 
-def _submit(conn, user, bundle_text, bundle_sig, photo, network_country):
-    received_ms = int(time.time() * 1000)            # G3: the only clock that counts
+def _submit(conn, user, bundle_text, bundle_sig, photo, network_country, replay_ts=None):
+    wall_ms = int(time.time() * 1000)
+    received_ms = wall_ms                            # G3: the only clock that counts
     b = _parse_bundle(bundle_text)
     sid, kind, code = b["shipment_id"], b["kind"], b["code"]
     s = _shipment(conn, sid)
+    if replay_ts is not None:
+        if not (settings.demo_mode and s["is_demo"]):
+            raise ScanRejected(403, "demo_only", "replay is for demo shipments in DEMO_MODE")
+        if b["location"]["source"] != "simulated" or replay_ts * 1000 > wall_ms:
+            raise ScanRejected(422, "bad_replay", "a replay uses a simulated location and a "
+                               "past scenario time")
+        received_ms = replay_ts * 1000
 
     # G13 party + phone key, and the signature over the exact bundle.
     check_party(user, s, kind)
@@ -394,24 +406,26 @@ def _submit(conn, user, bundle_text, bundle_sig, photo, network_country):
             " logger_ts, challenge_code, scanner_device_id, user_id, gps_lat_e7, gps_lng_e7,"
             " gps_accuracy_m, network_country, awb_number, seal_number, bundle_json, bundle_sig,"
             " location_source, gps_trace_json, integrity_json, geofence_json, photo_sha256,"
-            " bundle_sha256, simulation_grant_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s,"
-            " %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            " bundle_sha256, simulation_grant_id, server_received_at, replay)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+            " %s, %s, %s, %s, %s, %s, %s, to_timestamp(%s / 1000.0), %s)",
             (cid, sid, kind, dev_row["id"], rec["seq"], env["hash"], rec["ts"], code, dev["id"],
              user["id"], best and best["lat_e7"], best and best["lng_e7"],
              best and best["accuracy_m"], (network_country or None),
              awb_number or s["awb_number"], b["seal_number"], Jsonb(b), bundle_sig,
              b["location"]["source"], Jsonb(fixes), Jsonb(integ.as_dict()),
              Jsonb(gf.as_dict()), photo_sha, sha256_hex(canonical(b)),
-             grant["id"] if grant else None))
+             grant["id"] if grant else None, received_ms, replay_ts is not None))
         ctype = "image/jpeg" if photo[:3] == b"\xff\xd8\xff" else "image/png"
         conn.execute("INSERT INTO photos (id, checkpoint_id, sha256, storage_path, content_type,"
                      " bytes) VALUES (%s, %s, %s, %s, %s, %s)",
                      (new_id("pho"), cid, photo_sha, f"{photo_sha}.{ctype[6:]}", ctype,
                       len(photo)))
         results = {
-            "G1": ("pass", {"code_age_ms": received_ms - int(ch["issued_at"].timestamp() * 1000)}),
+            "G1": ("pass", {"code_age_ms": wall_ms - int(ch["issued_at"].timestamp() * 1000)}),
             "G2": ("pass", {"logger": dev_row["id"], "seq": rec["seq"], "head": env["hash"]}),
-            "G3": ("pass", {"server_received_ms": received_ms}),
+            "G3": ("pass", {"server_received_ms": received_ms, **(
+                {"replay": True, "wall_clock_ms": wall_ms} if replay_ts is not None else {})}),
             "G4": ("pass", {"photo_sha256": photo_sha}),
             "G5": (("flag" if reused else "pass"),
                    {"exact_reuse_of": reused["checkpoint_id"]} if reused else {}),
@@ -428,14 +442,15 @@ def _submit(conn, user, bundle_text, bundle_sig, photo, network_country):
             "checkpoint_id": cid, "kind": kind, "chain_seq": rec["seq"], "chain_head": env["hash"],
             "photo_sha256": photo_sha, "bundle_sha256": sha256_hex(canonical(b)),
             "location_source": b["location"]["source"], "geofence": gf.result,
-            "integrity": integ.result}, shipment_id=sid)
+            "integrity": integ.result, **({"replay": True, "scenario_ms": received_ms}
+                                          if replay_ts is not None else {})}, shipment_id=sid)
         try:
             shipment_machine.fire(conn, sid, f"{kind}_scan", f"user:{user['id']}",
                                   {"checkpoint_id": cid})
         except TransitionError as e:
             raise ScanRejected(409, "transition_refused", str(e)) from e
         _notify_heads(conn, s, kind, cid, rec, env, photo_sha, gf.result, integ.result,
-                      b["location"]["source"])
+                      b["location"]["source"] + (" (DEMO REPLAY)" if replay_ts else ""))
     # The photo file is written after the DB commit; its name is its hash (idempotent).
     d = photo_dir()
     d.mkdir(parents=True, exist_ok=True)

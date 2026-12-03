@@ -201,12 +201,13 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
     terms_row = conn.execute("SELECT * FROM terms WHERE id = %s", (s["terms_id"],)).fetchone() \
         if s["terms_id"] else None
     terms = srow["terms_body"] or {}
+    inv = _invoice_view(conn, s, stripe_refs)
     return render(request, "shipment.html", active="shipments", s=s, checkpoints=checkpoints,
                   entries=entries, expected=expected, main_path=MAIN_PATH, report=report,
                   devices=devices, readings_total=sum(d["readings"] for d in devices),
                   range_mC=terms.get("range_mC"), checks=CHECKS, latest_verification=latest,
                   matches_stored=bool(latest and latest["input_hash"] == report.input_hash),
-                  pricing=pricing, stripe_refs=stripe_refs, terms_row=terms_row,
+                  pricing=pricing, stripe_refs=stripe_refs, terms_row=terms_row, inv=inv,
                   flash_ok=flash(request, "ok"), flash_err=flash(request, "err"),
                   deposit_flag=request.query_params.get("deposit"))
 
@@ -304,6 +305,27 @@ def geofence_check(probe: GeofenceProbe, conn=Depends(get_conn)) -> dict:
 
 
 # --- money path actions: the signed-in user acts (money_path checks the organisation) --------
+
+def _invoice_view(conn, s, refs) -> dict | None:
+    """Invoice card: expected lines from stored rows + Stripe's own read-back state."""
+    if not refs or not refs["invoice_id"] or s["state"] not in (
+            "IN_REVIEW_WINDOW", "MANUAL_REVIEW", "FINALISED", "SETTLED"):
+        return None
+    from app.billing import finalise, money_path
+    try:
+        b = finalise.basis(conn, s["id"])
+    except money_path.MoneyPathError:
+        return None
+    return {"b": b, "signed": finalise.signoffs(conn, s["id"], b["hash"]),
+            "hours_left": finalise.review_hours_left(refs),
+            "window_open": not finalise.window_ended(refs),
+            "queries": conn.execute("SELECT * FROM review_queries WHERE shipment_id = %s"
+                                    " ORDER BY created_at", (s["id"],)).fetchall(),
+            "sellers": conn.execute("SELECT * FROM seller_adjustments WHERE shipment_id = %s"
+                                    " ORDER BY created_at", (s["id"],)).fetchall(),
+            "meters": conn.execute("SELECT * FROM meter_events WHERE shipment_id = %s",
+                                   (s["id"],)).fetchall()}
+
 
 def _ui_user(request: Request) -> dict:
     from app import auth
@@ -427,6 +449,86 @@ def ui_deposit(sid: str, user=Depends(_ui_user), conn=Depends(get_conn)):
         return RedirectResponse(r["url"], status_code=303)     # Stripe-hosted Checkout
     return _money_action(sid, go, "")
 
+
+
+@router.post("/ui/shipments/{sid}/finalise")
+def ui_finalise(sid: str, user=Depends(_ui_user), conn=Depends(get_conn)):
+    """Admin: end the review window now (demo shortcut, audited) and finalise + send."""
+    if user["party"] != "admin":
+        return _back(sid, "only an admin can end the review window", ok=False)
+    from app import api
+    from app.billing import finalise
+
+    def go():
+        r = finalise.finalise(conn, api.exporter_client(conn, sid), sid, f"user:{user['id']}",
+                              end_window_now=True)
+        conn.commit()
+        return _back(sid, f"Invoice {r['number'] or r['invoice_id']} finalised and sent: "
+                     f"{finalise.money(r['total_minor'])} due")
+    return _money_action(sid, go, "")
+
+
+@router.post("/ui/shipments/{sid}/replay")
+def ui_replay(sid: str, scenario: str = Form(..., max_length=20), user=Depends(_ui_user),
+              conn=Depends(get_conn)):
+    from app.demo import replay as rp
+    try:
+        r = rp.replay(conn, user, sid, scenario)
+    except rp.ReplayError as e:
+        conn.rollback()
+        return _back(sid, f"Replay refused: {e.message}", ok=False)
+    return _back(sid, f"Replayed {r['scenario']}: {len(r['scans'])} scans, {r['stored']} logger "
+                 "records stored. Run the final verification next.")
+
+
+@router.post("/ui/shipments/{sid}/query")
+def ui_query(sid: str, reason: str = Form(..., max_length=2000), user=Depends(_ui_user),
+             conn=Depends(get_conn)):
+    from app.billing import finalise
+
+    def go():
+        finalise.raise_query(conn, sid, user["id"], reason)
+        conn.commit()
+    return _money_action(sid, go, "Formal query raised; finalisation paused for manual review")
+
+
+@router.post("/ui/shipments/{sid}/signoff")
+def ui_signoff(sid: str, basis_hash: str = Form(..., max_length=64),
+               amount_minor: int = Form(..., ge=0), note: str = Form("", max_length=2000),
+               user=Depends(_ui_user), conn=Depends(get_conn)):
+    from app import api
+    from app.billing import finalise
+
+    def go():
+        r = finalise.sign_off(conn, sid, user["id"], basis_hash, amount_minor, note)
+        conn.commit()
+        if not r["both_signed"]:
+            return _back(sid, f"Signed off as {r['party']}; waiting for the other party")
+        inv = finalise.finalise(conn, api.exporter_client(conn, sid), sid, f"user:{user['id']}")
+        conn.commit()
+        return _back(sid, f"Both parties signed off; invoice finalised and sent: "
+                     f"{finalise.money(inv['total_minor'])} due")
+    return _money_action(sid, go, "")
+
+
+@router.post("/ui/shipments/{sid}/seller-adjustment")
+def ui_seller_adjustment(sid: str, amount: str = Form(..., max_length=20),
+                         reason: str = Form(..., max_length=300), user=Depends(_ui_user),
+                         conn=Depends(get_conn)):
+    import re as _re
+    from app.billing import finalise
+    if not _re.fullmatch(r"\d{1,9}(\.\d{1,2})?", amount.strip()):
+        return _back(sid, "amount must look like 100 or 100.50", ok=False)
+    whole, _, frac = amount.strip().partition(".")
+    minor = int(whole) * 100 + int((frac + "00")[:2])
+
+    def go():
+        r = finalise.seller_adjustment(conn, sid, user["id"], minor, reason)
+        conn.commit()
+        return _back(sid, f"Price reduced by {finalise.money(minor)}; new balance "
+                     f"{finalise.money(r['total_minor'])}. Any earlier sign-offs must be "
+                     "given again on the new amount.")
+    return _money_action(sid, go, "")
 
 
 @router.post("/ui/shipments/{sid}/verify")
