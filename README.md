@@ -11,3 +11,17 @@ uv run python seed.py                # demo exporter, importer, users, places, A
 uv run pytest                        # tests use the coldproof_test database
 uv run uvicorn app.main:app --reload # http://localhost:8000/healthz
 ```
+
+## Script logger (step 3)
+
+A stand-in for a signing temperature logger. Private keys stay in `logger_sim/keys/` (git-ignored, mode 0600).
+
+```bash
+uv run python -m logger_sim.logger scenario logger_sim/scenarios/case_a.yaml   # full signed trip
+uv run python -m logger_sim.logger verify --device lg-0007 --shipment shp_demo # anyone can re-verify
+uv run python -m logger_sim.logger tamper --device lg-0007 --shipment shp_demo --seq 14 --temp-mc 3500
+uv run python -m logger_sim.logger verify --device lg-0007 --shipment shp_demo # -> FAIL
+```
+
+Scenarios: `clean`, `case_a` (exporter's leg), `case_b` (carrier's leg), `case_c` (importer's leg), `tampered`.
+All follow AWB 176-12345675 (EK531): dispatch 22:30Z, handover 00:45Z (RCS 00:40Z), collection 11:25Z (DLV 11:20Z).

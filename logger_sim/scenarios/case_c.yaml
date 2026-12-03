@@ -1,0 +1,21 @@
+name: Case C - warm in the importer's own truck
+description: >
+  Importer's leg, between collection at DXB and the Al Quoz cold store. Recorded only:
+  no discount, no claim.
+shipment_id: shp_demo
+device_id: lg-0007
+seed: 20261205
+interval_s: 300
+logger_start: "2026-12-04T22:10:00Z"
+range_mC: {min: 0, max: 4000}
+baseline: {center_mC: 2600, wander_mC: 120, min_mC: 1800, max_mC: 3300}
+logger_stop: "2026-12-05T13:35:00Z"
+checkpoints:
+  dispatch:   "2026-12-04T22:30:00Z"
+  handover:   "2026-12-05T00:45:00Z"
+  collection: "2026-12-05T11:25:00Z"
+  delivery:   "2026-12-05T13:30:00Z"
+excursions:
+  - start: "2026-12-05T11:40:00Z"
+    values_mC: [5200, 5900, 6200, 6300, 6300, 6300, 6300, 6300, 6300, 6200, 6200, 6200, 6200, 6100, 6100, 6100, 6000, 5900, 5800]
+expected: {excursion_leg: importer, counted_minutes: 95, peak_mC: 6300, mdm: 199500}

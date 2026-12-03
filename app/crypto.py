@@ -1,0 +1,64 @@
+"""ECDSA P-256 + SHA-256 signatures (HANDOFF 8.2-8.3).
+
+Signatures are DER-encoded, then base64. Private keys live only on the device (logger script /
+phone); the server only ever loads public keys (rule 16).
+"""
+
+import base64
+import binascii
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+_ALGO = ec.ECDSA(hashes.SHA256())
+
+
+class InvalidKey(ValueError):
+    pass
+
+
+def generate_private_key() -> ec.EllipticCurvePrivateKey:
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+def private_pem(key: ec.EllipticCurvePrivateKey) -> bytes:
+    return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                             serialization.NoEncryption())
+
+
+def public_pem(key: ec.EllipticCurvePrivateKey) -> str:
+    return key.public_key().public_bytes(serialization.Encoding.PEM,
+                                         serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+
+
+def load_private(pem: bytes) -> ec.EllipticCurvePrivateKey:
+    key = serialization.load_pem_private_key(pem, password=None)
+    if not isinstance(key, ec.EllipticCurvePrivateKey) or key.curve.name != "secp256r1":
+        raise InvalidKey("private key must be ECDSA P-256")
+    return key
+
+
+def load_public(pem: str) -> ec.EllipticCurvePublicKey:
+    """Parse and validate a public key: must be P-256. Raises InvalidKey otherwise."""
+    try:
+        key = serialization.load_pem_public_key(pem.encode())
+    except (ValueError, TypeError) as e:
+        raise InvalidKey(f"not a PEM public key: {e}") from e
+    if not isinstance(key, ec.EllipticCurvePublicKey) or key.curve.name != "secp256r1":
+        raise InvalidKey("public key must be ECDSA P-256")
+    return key
+
+
+def sign(key: ec.EllipticCurvePrivateKey, data: bytes) -> str:
+    return base64.b64encode(key.sign(data, _ALGO)).decode()
+
+
+def verify(public: ec.EllipticCurvePublicKey | str, data: bytes, sig_b64: str) -> bool:
+    if isinstance(public, str):
+        public = load_public(public)
+    try:
+        public.verify(base64.b64decode(sig_b64, validate=True), data, _ALGO)
+        return True
+    except (InvalidSignature, binascii.Error, ValueError, TypeError):
+        return False

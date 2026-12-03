@@ -33,7 +33,11 @@ def _check(obj: Any, path: str) -> None:
 
 def canonical(obj: Any) -> bytes:
     _check(obj, "$")
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    try:
+        return json.dumps(obj, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError as e:   # e.g. a lone surrogate accepted by json.loads
+        raise CanonicalError(f"string is not valid UTF-8: {e.reason}") from e
 
 
 def sha256_hex(data: bytes) -> str:

@@ -1,0 +1,21 @@
+name: Case A - warm on the truck to Kochi airport
+description: >
+  Exporter's leg. 95 minutes above 4 C, peak 6.3 C, average 2.1 C over the limit
+  = 199.5 degree-minutes -> tier 2 (8%) -> USD 640 off an USD 8,000 invoice.
+shipment_id: shp_demo
+device_id: lg-0007
+seed: 20261205
+interval_s: 300
+logger_start: "2026-12-04T22:10:00Z"
+range_mC: {min: 0, max: 4000}
+baseline: {center_mC: 2600, wander_mC: 120, min_mC: 1800, max_mC: 3300}
+logger_stop: "2026-12-05T12:20:00Z"
+checkpoints:
+  dispatch:   "2026-12-04T22:30:00Z"
+  handover:   "2026-12-05T00:45:00Z"
+  collection: "2026-12-05T11:25:00Z"
+  delivery:   "2026-12-05T12:15:00Z"
+excursions:
+  - start: "2026-12-04T23:00:00Z"
+    values_mC: [5200, 5900, 6200, 6300, 6300, 6300, 6300, 6300, 6300, 6200, 6200, 6200, 6200, 6100, 6100, 6100, 6000, 5900, 5800]
+expected: {excursion_leg: exporter, counted_minutes: 95, peak_mC: 6300, mdm: 199500}
