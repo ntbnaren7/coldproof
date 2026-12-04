@@ -5,6 +5,7 @@ phone); the server only ever loads public keys (rule 16).
 """
 
 import base64
+import hashlib
 import binascii
 import functools
 
@@ -76,3 +77,12 @@ def verify(public: ec.EllipticCurvePublicKey | str, data: bytes, sig_b64: str) -
         return True
     except (InvalidSignature, binascii.Error, ValueError, TypeError):
         return False
+
+
+def key_fingerprint(public_pem_str: str) -> str:
+    """sha256 of the DER SubjectPublicKeyInfo: the logger key's fingerprint, printed on the
+    invoice and the evidence page so a log re-signed later with another key cannot match."""
+    from cryptography.hazmat.primitives import serialization
+    der = load_public(public_pem_str).public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    return hashlib.sha256(der).hexdigest()

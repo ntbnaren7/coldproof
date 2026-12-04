@@ -553,6 +553,8 @@
   </div>
   <div class="cx-card">
     <div class="cx-card-head"><h2>Fingerprints</h2><p>Anyone holding these values can later prove that the terms, the log and the invoice were not changed.</p></div>
+    {% if my_side in ('exporter', 'importer') or is_admin %}<div class="cx-card-body cx-share"><span><b>Shared evidence page.</b> A read-only link for anyone who needs the proof without an account, such as your bank, insurer or the airline. The invoice links to it. It shows the invoiced balance but no payment records, messages or personal data.</span>
+      <div class="cx-actions"><a class="cx-btn" href="/e/{{ s.evidence_token }}" target="_blank" rel="noopener">Open</a><button type="button" class="cx-btn cx-copy" data-copy="/e/{{ s.evidence_token }}">Copy link</button></div></div>{% endif %}
     <dl class="cx-dl cx-fp">
       {% macro fp(label, value) -%}{% if value %}<dt>{{ label }}</dt><dd><code title="{{ value }}">{{ value | short(20) }}…</code><button type="button" class="cx-copy" data-copy="{{ value }}" aria-label="Copy {{ label }}">Copy</button></dd>{% endif %}{%- endmacro %}
       {{ fp('Terms', s.terms_hash) }}

@@ -31,8 +31,9 @@
     show(alias[location.hash.slice(1)] || list.dataset.default);
   }
   document.querySelectorAll(".cx-copy").forEach((b) => b.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied"; }
+    const label = b.textContent, v = b.dataset.copy;     // a path is copied as a full link
+    try { await navigator.clipboard.writeText(v.startsWith("/") ? location.origin + v : v); b.textContent = "Copied"; }
     catch (e) { b.textContent = "Select"; }
-    setTimeout(() => { b.textContent = "Copy"; }, 1400);
+    setTimeout(() => { b.textContent = label; }, 1400);
   }));
 })();

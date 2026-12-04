@@ -107,12 +107,35 @@ def _shipments(conn, origin: str | None, dest: str | None, lane: str | None,
     if state:
         where.append("s.state = %s"); args.append(state)
     sql = ("SELECT s.*, e.name AS exporter_name, i.name AS importer_name, l.origin_country,"
-           " l.dest_country, l.product, l.payments_enabled"
+           " l.dest_country, l.product, l.payments_enabled,"
+           " (SELECT verdict FROM verifications v WHERE v.shipment_id = s.id"
+           "  ORDER BY v.at DESC, v.id DESC LIMIT 1) AS verdict,"
+           " (SELECT discount_minor FROM adjustments a WHERE a.shipment_id = s.id) AS discount_minor,"
+           " (SELECT count(*) FROM claims c WHERE c.shipment_id = s.id"
+           "  AND c.status IN ('OPEN', 'DRAFTED')) AS claims_open,"
+           " (SELECT count(*) FROM claims c WHERE c.shipment_id = s.id"
+           "  AND c.status = 'SENT') AS claims_sent"
            " FROM shipments s JOIN exporters e ON e.id = s.exporter_id"
            " JOIN importers i ON i.id = s.importer_id LEFT JOIN lanes l ON l.id = s.lane_id")
     if where:
         sql += " WHERE " + " AND ".join(where)
     return conn.execute(sql + " ORDER BY s.created_at DESC LIMIT 200", args).fetchall()
+
+
+def outcomes(rows: list[dict]) -> dict[str, Any]:
+    """Summary line for the (filtered) shipments table: what the evidence decided."""
+    cur = {r["currency"] for r in rows if r["discount_minor"]}
+    return {"total": len(rows), "capped": len(rows) >= 200,
+            "verified": sum(r["verdict"] == "pass" for r in rows),
+            "review": sum(r["state"] == "MANUAL_REVIEW" for r in rows),
+            "adjusted": sum(1 for r in rows if r["discount_minor"]),
+            "discount_minor": sum(r["discount_minor"] or 0 for r in rows),
+            "currency": cur.pop() if len(cur) == 1 else None,
+            "claims_open": sum(r["claims_open"] for r in rows),
+            "claims_sent": sum(r["claims_sent"] for r in rows)}
+
+
+TEMPLATES.env.globals["outcomes"] = outcomes
 
 
 def _filters(conn) -> dict[str, list]:

@@ -328,3 +328,18 @@ body.ui-console {
 .cx-claim textarea { font-family: inherit; }
 .cx-sent-letter summary { cursor: pointer; font-weight: 600; }
 .cx-letter { white-space: pre-wrap; word-break: break-word; font: inherit; margin: .5rem 0; padding: .75rem; border: 1px solid var(--hair); border-radius: 6px; }
+/* Shared evidence page (step 12): one column, no console navigation. */
+.ev-page { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px; }
+.ev-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.ev-head .brand { display: flex; gap: 10px; align-items: center; font-weight: 600; color: var(--ink); }
+.ev-head .brand small { display: block; font-weight: 400; color: var(--ink-2); font-size: 12px; }
+.ev-title { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.01em; }
+.ev-guards { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ev-foot { font-size: 12.5px; text-align: center; margin: 8px 0 0; }
+.ev-page .cx-dl code { overflow-wrap: anywhere; font-size: 12px; }
+@media (max-width: 720px) { .ev-page .cx-dl { grid-template-columns: 1fr; gap: 4px 0; } .ev-page .cx-dl dd { margin-bottom: 8px; } }
+.cx-share { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; border-top: 1px solid var(--hair); font-size: 13px; }
+.cx-share > span { flex: 1 1 320px; color: var(--ink-2); }
+.cx-share b { color: var(--ink); }
+.outcomes { margin: 0; padding: 10px 20px; font-size: 13px; color: var(--ink-2); border-bottom: 1px solid var(--hair); }
+.outcomes b { color: var(--ink); font-weight: 600; }

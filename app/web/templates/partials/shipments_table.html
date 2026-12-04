@@ -1,9 +1,10 @@
 {% from "_macros.html" import state_chip, lane_label, country %}
-{% if shipments %}
+{% if shipments %}{% set o = outcomes(shipments) %}
+<p class="outcomes" aria-live="polite">{% if o.capped %}Latest {% endif %}<b class="num">{{ o.total }}</b> shipment{{ 's' if o.total != 1 }} · <b class="num">{{ o.verified }}</b> evidence verified · <b class="num">{{ o.review }}</b> in manual review · <b class="num">{{ o.adjusted }}</b> priced down{% if o.discount_minor and o.currency %} (<span class="num">{{ o.discount_minor | money(o.currency) }}</span> in total){% endif %} · <b class="num">{{ o.claims_open }}</b> airline claim{{ 's' if o.claims_open != 1 }} open, <b class="num">{{ o.claims_sent }}</b> sent</p>
 <div class="table-wrap">
 <table>
   <thead><tr>
-    <th>Shipment</th><th>Lane</th><th>Exporter → Importer</th><th class="r">Goods value</th><th>State</th>
+    <th>Shipment</th><th>Lane</th><th>Exporter → Importer</th><th class="r">Goods value</th><th>Evidence</th><th class="r">Adjustment</th><th>State</th>
   </tr></thead>
   <tbody>
   {% for s in shipments %}
@@ -16,6 +17,9 @@
       <td>{{ s.exporter_name }} {% if s.origin_country %}{{ country(s.origin_country) }}{% endif %}
           <div class="muted" style="font-size:12px">→ {{ s.importer_name }} {% if s.dest_country %}{{ country(s.dest_country) }}{% endif %}</div></td>
       <td class="r num nowrap">{{ s.goods_value_minor | money(s.currency) }}</td>
+      <td class="nowrap">{% if s.verdict == 'pass' %}<span class="chip good">Verified</span>{% elif s.verdict == 'fail' %}<span class="chip crit">Failed check</span>{% elif s.verdict %}<span class="chip warn">Review</span>{% else %}<span class="muted">—</span>{% endif %}
+          {% if s.claims_open %}<div class="muted" style="font-size:12px">{{ s.claims_open }} claim open</div>{% elif s.claims_sent %}<div class="muted" style="font-size:12px">claim sent</div>{% endif %}</td>
+      <td class="r num nowrap">{% if s.discount_minor %}− {{ s.discount_minor | money(s.currency) }}{% elif s.discount_minor == 0 %}<span class="muted">none</span>{% else %}<span class="muted">—</span>{% endif %}</td>
       <td>{{ state_chip(s.state) }}</td>
     </tr>
   {% endfor %}

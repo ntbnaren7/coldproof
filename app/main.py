@@ -1,5 +1,6 @@
 import base64
 import os
+import re
 import secrets
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app import audit, auth, db
 from app.api import router as api_router
 from app.scans.routes import router as scan_router
+from app.web.evidence import router as evidence_router
 from app.web.routes import router as web_router
 
 app = FastAPI(title="ColdProof")
@@ -18,12 +20,22 @@ app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "web" / "
 app.include_router(web_router)
 app.include_router(api_router)
 app.include_router(scan_router)
+app.include_router(evidence_router)
 
 # Until role sign-in lands (step 7), an optional shared password protects the portal when it is
 # exposed through a tunnel for phone review. Set DASHBOARD_PASSWORD in .env to enable.
 # /ingest/readings is open: loggers authenticate with signatures (see app/api.py).
 # Stripe webhooks are open too: they authenticate with the Stripe signature header.
 _OPEN_PATHS = {"/healthz", "/ingest/readings", "/webhooks/stripe/exporter"}
+# The shared evidence page (/e/<token>) is reached from the Stripe invoice by people with no
+# portal access; the 256-bit token is its access control. Static assets carry no data.
+_OPEN_RE = re.compile(r"/e/[A-Za-z0-9_-]{1,64}(/(data\.json|records\.json|verify\.py))?"
+                      r"|/static/[A-Za-z0-9_-]+\.(css|js)")
+
+
+def gate_open(path: str) -> bool:
+    """Paths the shared password never covers (exact shapes only: no '..', no prefixes)."""
+    return path in _OPEN_PATHS or _OPEN_RE.fullmatch(path) is not None
 
 
 MAX_INGEST_BYTES = 8 * 1024 * 1024     # ~10k envelopes at ~500 bytes, with headroom
@@ -72,7 +84,7 @@ async def same_origin_writes(request: Request, call_next):
 @app.middleware("http")
 async def dashboard_password(request: Request, call_next):
     password = os.environ.get("DASHBOARD_PASSWORD")
-    if not password or request.url.path in _OPEN_PATHS:
+    if not password or gate_open(request.url.path):
         return await call_next(request)
     header = request.headers.get("authorization", "")
     ok = False

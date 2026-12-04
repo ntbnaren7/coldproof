@@ -21,7 +21,7 @@ from typing import Any
 
 import psycopg
 
-from app import audit
+from app import crypto, audit
 from app.billing.money_path import (
     ROLE, MoneyPathError, _refs, _set_refs, _shipment, _terms, base_url, fire)
 from app.billing.stripe_client import idem
@@ -331,10 +331,16 @@ def finalise(conn, client, sid: str, actor: str, *, end_window_now: bool = False
                       else {"name": "Shipment", "value": sid})
         replayed = conn.execute("SELECT 1 FROM checkpoints WHERE shipment_id = %s AND replay"
                                 " LIMIT 1", (sid,)).fetchone() is not None
+        keys = "; ".join(
+            f"{r['device_id']} {crypto.key_fingerprint(r['public_key_pem'])[:32]}" for r in
+            conn.execute("SELECT sd.device_id, d.public_key_pem FROM shipment_devices sd"
+                         " JOIN devices d ON d.id = sd.device_id WHERE sd.shipment_id = %s"
+                         " ORDER BY sd.position", (sid,)))
         params = {"custom_fields": custom,
                   "footer": (("DEMO REPLAY (scenario-timed scans, labelled). " if replayed
                               else "") + f"{b['note']}. Shipment {sid}. Evidence, terms and the signed "
-                             f"temperature log: {base_url()}/shipments/{sid}")[:5000],
+                             f"temperature log: {base_url()}/e/{s['evidence_token']}"
+                             + (f". Logger key fingerprint (sha256): {keys}" if keys else ""))[:5000],
                   "metadata": {**ROLE, "shipment_id": sid, "terms_hash": b["terms_hash"],
                                "basis_hash": b["hash"]}}
         inv = client.v1.invoices.update(invoice_id, params=params, options=idem(

@@ -1,0 +1,142 @@
+{% from "_macros.html" import icon, lane_label, country, result_chip, check_chip, state_chip %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Shipment evidence · ColdProof</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/console.css">
+  <script>
+    try { const t = localStorage.getItem("cp-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+</head>
+<body class="ui-console">
+{% set LEG = {'exporter': "Exporter's leg", 'carrier': 'Air leg', 'importer': "Importer's leg"} %}
+{% set passed = report.checks.values() | select('equalto', 'pass') | list | length %}
+<main class="ev-page">
+  <header class="ev-head">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="var(--ink)"/><path d="M13 5v16M6.1 9l13.8 8M6.1 17l13.8-8" stroke="var(--surface)" stroke-width="2" stroke-linecap="round"/></svg>
+      <div>ColdProof<small>Shipment evidence</small></div>
+    </div>
+    <span class="cx-pill">{{ icon('shield', 11) }}Read-only link</span>
+  </header>
+
+  {% if replay %}
+  <div class="cx-toast info ev-banner" role="note">{{ icon('alert', 14) }}<span><b>Demo replay.</b> The scans on this shipment were replayed with scenario times through the real scan pipeline. They are labelled as such everywhere and are not live evidence.</span></div>
+  {% endif %}
+
+  <section class="cx-card">
+    <div class="cx-card-head"><div>
+      <h1 class="ev-title">{{ s.exporter_name }} → {{ s.importer_name }}</h1>
+      <p>{{ product_names.get(s.product, s.product) if s.product else 'Chilled cargo' }} · {{ lane_label(s.origin_iata, s.dest_iata) }}{% if s.origin_country %} · {{ country(s.origin_country) }} → {{ country(s.dest_country) }}{% endif %} · shipment <span class="mono">{{ s.id }}</span>{% if s.awb_number %} · air waybill <span class="mono">{{ s.awb_number }}</span>{% endif %}</p></div>
+      {{ state_chip(s.state) }}</div>
+    <div class="cx-verdict {{ report.verdict }}">
+      <div class="cx-verdict-num">{{ passed }}<small>/{{ report.checks | length }}</small></div>
+      <p>{% if report.verdict == 'pass' %}All evidence checks pass. Every reading is signed by the paired logger and linked in an unbroken chain from the first record.{% elif report.verdict == 'pending' %}The trip is not finished; the final check runs after delivery.{% else %}Some checks did not pass, so a person reviews this shipment and nothing is priced automatically.{% endif %}
+      Re-checked from the signed records just now{% if latest %}; final verification {{ latest.at.strftime('%d %b %Y %H:%M') }} UTC{% if matches %}, and the evidence is unchanged since{% else %}; <b>something has changed since that check</b> (the records, a logger's status or a later airline record), so the checks below are the current result{% endif %}{% endif %}.</p>
+    </div>
+  </section>
+
+  <section class="cx-card">
+    <div class="cx-card-head"><div><h2>Temperature log</h2><p>{{ readings }} signed readings from {{ 'logger' if devices | length == 1 else 'loggers' }} {% for d in devices %}<span class="mono">{{ d.device_id }}</span>{{ ', ' if not loop.last }}{% endfor %}. The band is the agreed range; dashed lines are the four scans that split the trip into legs.</p></div></div>
+    {% if readings %}
+    <div class="cx-card-body">
+      <div class="evidence-stats" id="temp-stats" aria-live="polite"></div>
+      <div class="chart-box tall"><canvas id="temp-chart" data-shipment="{{ s.id }}" data-src="/e/{{ token }}/data.json" role="img" aria-label="Logger temperature over time"></canvas></div>
+      <p class="cx-muted chart-note" id="temp-note"></p>
+      <details class="cx-details" id="temp-table-toggle"><summary>All readings</summary><div class="table-wrap" id="temp-table"></div></details>
+    </div>
+    {% else %}<div class="cx-empty">{{ icon('clock', 20) }}<p>No readings uploaded yet.</p></div>{% endif %}
+  </section>
+
+  {% if facts %}
+  <section class="cx-card">
+    <div class="cx-card-head"><div><h2>Who bore what</h2><p>The agreed terms say who carries the risk on each leg. Only the exporter's legs change the price.</p></div></div>
+    <div class="table-wrap"><table class="cx-table">
+      <thead><tr><th>Leg</th><th>Risk with</th><th class="r">Out of range</th><th class="r">Peak</th><th class="r">Degree-minutes</th></tr></thead>
+      <tbody>{% for l in facts.legs %}<tr><td>{{ LEG[l.leg] }}</td><td>{{ l.bearer | title }}</td>
+        <td class="r num">{{ l.counted_minutes }} min{% if l.gap_minutes %} <span class="cx-muted">+ {{ l.gap_minutes }} without readings</span>{% endif %}</td>
+        <td class="r num">{{ l.peak_mC | celsius }}</td><td class="r num">{{ l.mdm | degmin }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <dl class="cx-dl">
+      <dt>Price adjustment</dt><dd>{% if facts.discount_minor %}Tier {{ facts.tier }}: {{ facts.pct_bp | pct }} of the goods value = <b class="num">{{ facts.discount_minor | money(facts.currency) }}</b> off{% else %}None{% endif %}</dd>
+      {% if refs and refs.invoice_total_minor is not none and s.state in ('FINALISED', 'SETTLED') %}<dt>Balance invoiced</dt><dd class="num">{{ refs.invoice_total_minor | money(s.currency) }}{% if s.state == 'SETTLED' %} · paid{% endif %} <small class="cx-muted">(Stripe's own total; it also reflects any change both parties agreed)</small></dd>{% endif %}
+      {% for c in facts.claims or [] %}<dt>Claim</dt><dd>The {{ c.bearer }} can claim the {{ LEG[c.leg] | lower }} against the {{ c.against }}.</dd>{% endfor %}
+    </dl>
+  </section>
+  {% endif %}
+
+  {% if explanation %}
+  <section class="cx-card">
+    <div class="cx-card-head"><div><h2>In plain words</h2><p>{% if passing %}Written by AI from the verified facts only. Code checked that every number, time and date in it appears in the evidence (not that each is used in the right place).{% else %}The verified facts, exactly as recorded.{% endif %} It never changes the money.</p></div>{% if passing %}<span class="cx-badge good">Numbers checked</span>{% endif %}</div>
+    {% if passing %}
+    <ul class="cx-list">{% for l in passing.legs_json %}<li><span class="cx-list-k">{{ LEG[l.leg] }}</span><span>{{ l.text }}</span></li>{% endfor %}
+      <li><span class="cx-list-k">Settlement</span><span>{{ passing.summary }}</span></li></ul>
+    {% else %}
+    <ul class="cx-list cx-facts">{% for line in explanation.sheet %}<li><span>{{ line }}</span></li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="cx-card">
+    <div class="cx-card-head"><div><h2>Scans</h2><p>Each scan's one-time code is signed into the logger's chain, timed by the server and checked against the verified place and the airline's record.</p></div></div>
+    {% if scans %}
+    <ol class="cx-scanlist">{% for sc in scans %}{% set c = sc.c %}
+      <li class="cx-scan">
+        <div class="cx-scan-head"><b>{{ c.kind.title() }}</b>{% if c.replay %}<span class="cx-pill warn">replay</span>{% endif %}{% if c.location_source == 'simulated' %}<span class="cx-pill info">simulated location</span>{% endif %}
+          <span class="cx-scan-time mono">{{ c.server_received_at.strftime('%d %b %Y, %H:%M:%S') }} UTC</span></div>
+        <div class="cx-scan-checks">
+          <span>Place {% if c.geofence_json %}{{ result_chip(c.geofence_json.result) }}{% else %}—{% endif %}</span>
+          {% if c.awb_number and c.kind == 'handover' %}<span>Air waybill <span class="mono">{{ c.awb_number }}</span></span>{% endif %}
+          {% if c.photo_sha256 %}<span class="cx-muted">Photo <span class="mono" title="{{ c.photo_sha256 }}">{{ c.photo_sha256 | short(12) }}</span></span>{% endif %}
+        </div>
+        {% if sc.passed %}<div class="ev-guards">{% for g in sc.passed %}<span class="cx-pill" title="{{ guard_names.get(g, g) }}">{{ icon('check', 10) }}{{ g }} {{ guard_names.get(g, '') }}</span>{% endfor %}</div>{% endif %}
+        {% for g in sc.other %}<div class="cx-scan-airline"><span>{{ g.guardrail }} {{ guard_names.get(g.guardrail, '') }} {{ result_chip(g.result) }}</span>{% if g.why %}<small>{{ g.why }}</small>{% endif %}</div>{% endfor %}
+      </li>{% endfor %}
+    </ol>
+    {% else %}<div class="cx-empty">{{ icon('camera', 20) }}<p>No scans yet.</p></div>{% endif %}
+  </section>
+
+  <section class="cx-card">
+    <div class="cx-card-head"><div><h2>Evidence checks</h2><p>Run by code over the signed records. A failed check sends the shipment to a person; it never pays out.</p></div>{{ check_chip(report.verdict) }}</div>
+    <div class="table-wrap"><table class="cx-table">
+      <thead><tr><th>Check</th><th>Result</th></tr></thead>
+      <tbody>{% for key, label in checks.items() %}<tr><td>{{ label }}</td><td>{{ check_chip(report.checks[key]) }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if report.findings %}
+    <details class="cx-details cx-card-foot"><summary>{{ report.findings | length }} finding{{ 's' if report.findings | length != 1 }}</summary>
+      <ul class="cx-findings">{% for fd in report.findings[:30] %}<li>{{ check_chip(fd.severity) }}<div>{{ fd.detail }}<small class="mono cx-muted">{{ checks[fd.check] }}{% if fd.seq is not none %} · record {{ fd.seq }}{% endif %}</small></div></li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+  </section>
+
+  <section class="cx-card">
+    <div class="cx-card-head"><div><h2>Check it yourself</h2><p>You do not have to trust ColdProof's verdict. Download the signed log and run the checker on your own computer: it re-checks every hash, signature and chain link with the logger's public key, and prints that key's fingerprint so you can match it with the one on your Stripe invoice.</p></div></div>
+    <div class="cx-card-body cx-stack">
+      <div class="cx-actions"><a class="cx-btn primary" href="/e/{{ token }}/records.json" download>{{ icon('chain', 13) }} Signed log (JSON)</a><a class="cx-btn" href="/e/{{ token }}/verify.py" download>Checker (verify.py)</a></div>
+      <pre class="cx-letter mono">pip install cryptography
+python verify.py {{ s.id }}-records.json</pre>
+    </div>
+    <dl class="cx-dl cx-fp">
+      {% if s.terms_hash %}<dt>Terms fingerprint</dt><dd><code>{{ s.terms_hash }}</code>{% if terms_ok %} <span class="cx-pill">{{ icon('check', 10) }}matches the stored terms</span>{% endif %}</dd>{% endif %}
+      <dt>Evidence input</dt><dd><code>{{ report.input_hash }}</code></dd>
+      {% for sc in scans %}<dt>{{ sc.c.kind.title() }} chain head</dt><dd><code>{{ sc.c.chain_head }}</code></dd>{% endfor %}
+      {% for d in devices %}{% if d.fp %}<dt>Logger key <span class="mono">{{ d.device_id }}</span></dt><dd><code>{{ d.fp }}</code><small class="cx-muted"> The same fingerprint is printed on the Stripe invoice.</small></dd>{% endif %}{% endfor %}
+      <dt>Checker (verify.py)</dt><dd><code>sha256 {{ script_sha256 }}</code></dd>
+      <dt>Audit ledger</dt><dd>{% if ledger.ok %}{{ icon('check', 11) }} hash chain intact{% else %}<b>chain broken at entry {{ ledger.bad_seq }}</b>{% endif %}</dd>
+      <dt>Trust level</dt><dd>{{ s.trust_level }} · device-signed log</dd>
+    </dl>
+  </section>
+
+  <p class="ev-foot cx-muted">This page is read-only and shared by link with the parties to this shipment. It shows the invoiced balance but no payment records, messages or personal data.</p>
+</main>
+<script src="/static/app.js"></script>
+{% if readings %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
+<script src="/static/temp_chart.js" defer></script>
+{% endif %}
+</body>
+</html>

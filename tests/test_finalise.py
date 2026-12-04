@@ -88,7 +88,9 @@ def test_case_a_adds_one_line_and_finalises_at_4960(client, conn, fake, lg):
     assert adj.amount == -64_000 and "tier 2" in adj.description and "95 min" in adj.description
     names = [c["name"] for c in inv.custom_fields]
     assert names[:3] == ["Terms hash", "Chain head", "Trust level"] and len(names) <= 4
-    assert "/shipments/shp_demo" in inv.footer
+    tok = conn.execute("SELECT evidence_token FROM shipments WHERE id = 'shp_demo'"
+                       ).fetchone()["evidence_token"]
+    assert f"/e/{tok}" in inv.footer and "/shipments/" not in inv.footer   # shared evidence link
     assert fake.calls_of("invoices.finalize") == 1 and fake.calls_of("invoices.send") == 1
     rf = refs(conn)
     assert state(conn) == "FINALISED" and rf["invoice_total_minor"] == 496_000

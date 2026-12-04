@@ -197,7 +197,7 @@
     host.dataset.built = "1";
   }
 
-  fetch("/api/shipments/" + encodeURIComponent(sid) + "/evidence")
+  fetch(canvas.dataset.src || "/api/shipments/" + encodeURIComponent(sid) + "/evidence")
     .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
     .then((d) => {
       if (!d.devices.some((x) => x.readings.length)) throw new Error("no readings");
