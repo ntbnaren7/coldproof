@@ -12,11 +12,17 @@ records.json is downloaded from the shipment's evidence page. For every logger i
   4. every record names this shipment and this logger,
   5. each scan's one-time code is signed into the chain at the position the scan names,
   6. the frozen terms hash to the published terms fingerprint,
-  7. all four scans are present.
+  7. all four scans are present,
+  8. no two scans carry the same photo (a reused photo is not proof of a handover).
 It prints each logger's key fingerprint. The same fingerprint is printed on the Stripe
 invoice when it is issued, so a log re-signed later with a different key would not match.
 Then it prints the temperature range seen and the time spent outside the agreed range.
-Exit code 0 = everything verified, 1 = something did not.
+If ColdProof itself held the shipment for manual review (for checks that need data outside
+this file: a photo reused from another shipment, location against the airport, the airline's
+record), the checker prints those reasons and does not say VERIFIED. That part of the file is
+not signed, so it can only ever make the result stricter, never pass a bad log.
+Exit code 0 = everything verified, 1 = something did not, 3 = the signed log is intact but
+ColdProof held the shipment for review.
 
 This file is self-contained on purpose: it shares no code with the ColdProof server.
 """
@@ -43,9 +49,9 @@ def sha256_hex(b: bytes) -> str:
 SCANS = ("dispatch", "handover", "collection", "delivery")
 
 
-def safe(v) -> str:
+def safe(v, n: int = 120) -> str:
     """Text from the file, printed without control characters (no faked terminal output)."""
-    return "".join(ch if ch.isprintable() else "?" for ch in str(v))[:120]
+    return "".join(ch if ch.isprintable() else "?" for ch in str(v))[:n]
 
 
 def key_fingerprint(pem: str):
@@ -93,6 +99,17 @@ def main(path: str) -> int:
         return 1
 
 
+def held_reasons(f) -> tuple[list[tuple], object]:
+    """ColdProof's recorded verdict. Anything unexpected here counts as held (stricter)."""
+    if f is None:
+        return [], None
+    if not isinstance(f, dict) or not isinstance(f.get("held", []), list):
+        return [("file", "ColdProof's findings in this file are unreadable")], "unreadable"
+    held = [(h.get("check"), h.get("detail")) if isinstance(h, dict) else ("finding", h)
+            for h in f.get("held") or []]
+    return held, f.get("verdict")
+
+
 def report(ev: dict) -> int:
     sid = ev["shipment_id"]
     problems, all_records, codes = [], [], {}
@@ -119,6 +136,13 @@ def report(ev: dict) -> int:
               f"{' (demo replay)' if sc.get('replay') else ''}")
         if not ok:
             problems.append(f"scan {safe(sc['kind'])}: code not signed into the chain")
+    photos = {}
+    for sc in ev.get("scans") or []:
+        if sc.get("photo_sha256"):
+            photos.setdefault(sc["photo_sha256"], []).append(safe(sc["kind"]))
+    for kinds in photos.values():
+        if len(kinds) > 1:
+            problems.append("the same photo is used for the " + " and ".join(kinds) + " scans")
     missing = [k for k in SCANS if k not in seen]
     if missing:
         problems.append("no " + ", ".join(missing) + " scan yet (the trip is not complete)")
@@ -148,6 +172,13 @@ def report(ev: dict) -> int:
         for p in problems[:50]:
             print("  - " + p)
         return 1
+    held, verdict = held_reasons(ev.get("coldproof_findings"))
+    if held or verdict not in (None, "pass"):
+        print("SIGNED LOG INTACT, BUT NOT CLEARED: ColdProof held this shipment for manual review:")
+        for check, detail in held[:20]:
+            print(f"  - {safe(check)}: {safe(detail, 300)}")
+        print("These checks need data outside this file, so they are reported here, not redone.")
+        return 3
     print("VERIFIED: every record is signed by its logger, the chain is unbroken, all four scan")
     print("codes are signed into it and the terms match. Check that the key fingerprint above")
     print("matches the one printed on your Stripe invoice: that ties the log to the logger.")

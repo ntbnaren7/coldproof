@@ -183,6 +183,7 @@ def test_bad_ai_letter_falls_back_to_the_plain_letter(client, conn, fake, lg, mo
     as_user(client, "usr_importer")
     r = client.post(f"/claims/{cid}/draft").json()
     assert r["letter_source"] == "template" and why in r["ai_failure"]
+    assert r["ai_unavailable"] is False                 # the AI answered; its letter failed
     d = conn.execute("SELECT letter_draft FROM claims").fetchone()["letter_draft"]
     assert "[AMOUNT]" in d["letter"]["body"] and "$" not in d["letter"]["body"]
 
@@ -259,8 +260,12 @@ def test_model_down_still_gives_a_pack_and_plain_letter(client, conn, fake, lg, 
     cid = case_b(client, conn, fake, lg)
     model("refusal")
     as_user(client, "usr_importer")
-    r = client.post(f"/claims/{cid}/draft").json()
-    assert r["status"] == "DRAFTED" and r["letter_source"] == "template"
+    r = client.post(f"/ui/claims/{cid}/draft", follow_redirects=False)
+    from urllib.parse import unquote
+    # the notice says what happened (found in the dry run: it blamed a letter that never existed)
+    assert "AI was unavailable" in unquote(r.headers["location"])
+    d = conn.execute("SELECT status, letter_draft FROM claims").fetchone()
+    assert d["status"] == "DRAFTED" and d["letter_draft"]["source"] == "template"
 
 
 def test_ui_claim_flow(client, conn, fake, lg, model):

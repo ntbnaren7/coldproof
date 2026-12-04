@@ -128,16 +128,24 @@ def _run(conn) -> Result:
     got = {r["id"]: r for r in conn.execute(
         "SELECT id, state, archived_at FROM shipments WHERE id = ANY(%s)",
         ([f"shp_{tag}_{k}" for k in RUN],))}
-    problems = []
+    problems, warns = [], []
     for k, want in RUN.items():
         r = got.get(f"shp_{tag}_{k}")
         if r is None or r["archived_at"] is not None:
             problems.append(f"shp_{tag}_{k} missing (stage again)")
+        elif k == "a" and r["state"] != want:
+            # the live Case A shipment was already used (e.g. a rehearsal): the replays still
+            # work on the pre-paid ones, only the live upload/draft/quote steps need a new run
+            warns.append(f"shp_{tag}_a is already {r['state']}: the live steps 1-2 need a "
+                         "fresh run (uv run python -m app.demo.stage); start from _a_backup")
         elif r["state"] != want:
-            hint = " (importer pays the deposit)" if r["state"] == "ACCEPTED" else ""
+            hint = " (importer pays the deposit)" if r["state"] == "ACCEPTED" else \
+                " (already used: stage again)"
             problems.append(f"shp_{tag}_{k} is {r['state']}, expected {want}{hint}")
     if problems:
-        return ("FAIL", "; ".join(problems))
+        return ("FAIL", "; ".join(problems + warns))
+    if warns:
+        return ("WARN", "; ".join(warns))
     return ("PASS", f"run {tag} ready: " + ", ".join(f"{k} {RUN[k].lower()}" for k in RUN))
 
 

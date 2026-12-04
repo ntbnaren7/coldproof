@@ -100,7 +100,7 @@ def test_downloaded_log_verifies_offline(client, conn, fake, lg, tmp_path):
     delivered(client, conn, fake, lg, "case_a")
     ev = _download(client, conn, tmp_path)
     assert ev["format"] == "coldproof-evidence-1" and ev["devices"][0]["public_key_pem"]
-    assert len(ev["scans"]) == 4
+    assert len(ev["scans"]) == 4 and ev["coldproof_findings"]["verdict"] == "pass"
     out = _run(tmp_path, ev)
     assert out.returncode == 0, out.stdout + out.stderr
     assert "VERIFIED" in out.stdout and "terms: match" in out.stdout
@@ -257,6 +257,55 @@ def test_checker_never_says_verified_for_an_incomplete_file(tmp_path):
         out = _check(tmp_path, e)
         assert out.returncode == 1 and "NOT VERIFIED" in out.stdout, name
         assert "\nVERIFIED" not in out.stdout, name
+
+
+def test_checker_never_clears_a_shipment_coldproof_held(client, conn, owner_conn, fake, lg,
+                                                        tmp_path):
+    """Found in the step 13 dry run: a forged handover has a perfectly signed log (the fraud is
+    in the scan: reused photo, wrong place), so the checker used to print VERIFIED while
+    ColdProof held the shipment for manual review."""
+    delivered(client, conn, fake, lg, "case_a")
+    owner_conn.execute(                                   # a later verification held it
+        "INSERT INTO verifications (id, shipment_id, verdict, failures_json, rules_version, at,"
+        " checks_json, gaps_json, input_hash) SELECT 'ver_held', shipment_id, 'review', %s,"
+        " rules_version, at + interval '1 minute', checks_json, gaps_json, input_hash"
+        " FROM verifications WHERE shipment_id = 'shp_demo'",
+        (json.dumps([{"check": "scan_guards", "detail": "Handover scan: G5 photo reuse flag",
+                      "severity": "review"}]),))
+    owner_conn.commit()
+    ev = _download(client, conn, tmp_path)
+    assert ev["coldproof_findings"]["verdict"] == "review"
+    out = _run(tmp_path, ev)
+    assert out.returncode == 3, out.stdout
+    assert "NOT CLEARED" in out.stdout and "G5 photo reuse" in out.stdout
+    assert "\nVERIFIED" not in out.stdout
+
+
+def test_held_findings_only_make_the_result_stricter(tmp_path):
+    base = _logger_file(1)
+    held = json.loads(json.dumps(base))
+    held["coldproof_findings"] = {"verdict": "review", "held": [{"check": "x\nVERIFIED",
+                                                                 "detail": "G6 location"}]}
+    out = _check(tmp_path, held)
+    assert out.returncode == 3 and "\nVERIFIED" not in out.stdout
+    held["devices"][0]["envelopes"][0]["record"]["temp_mC"] = 1        # and a broken log
+    assert _check(tmp_path, held).returncode == 1                       # stays a hard failure
+    for junk in (["x"], {"held": "x"}, {"verdict": "pass", "held": ["odd"]}, "x"):
+        odd = json.loads(json.dumps(base))
+        odd["coldproof_findings"] = junk
+        out = _check(tmp_path, odd)
+        assert out.returncode == 3 and "Traceback" not in out.stderr, junk
+    passing = json.loads(json.dumps(base))
+    passing["coldproof_findings"] = {"verdict": "pass", "held": []}
+    assert _check(tmp_path, passing).returncode == 0
+
+
+def test_checker_rejects_one_photo_used_for_two_scans(tmp_path):
+    e = _logger_file(1)
+    for sc, ph in zip(e["scans"], ("a" * 64, "b" * 64, "a" * 64, "c" * 64)):
+        sc["photo_sha256"] = ph
+    out = _check(tmp_path, e)
+    assert out.returncode == 1 and "same photo is used for the dispatch and collection" in out.stdout
 
 
 def test_invoice_footer_carries_the_logger_key_fingerprint(client, conn, fake, lg):

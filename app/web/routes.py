@@ -815,8 +815,10 @@ def ui_claim_draft(cid: str, user=Depends(_ui_user), conn=Depends(get_conn)):
         conn.rollback()
         return _back(row["shipment_id"], e.message, ok=False)
     msg = "Claim pack ready. Review the letter, fill in the amount and send it." + (
-        " (The AI letter did not pass the checks, so a plain letter from the facts was used.)"
-        if r["letter_source"] == "template" else "")
+        "" if r["letter_source"] != "template" else
+        " (The AI was unavailable, so a plain letter from the facts was used.)"
+        if r.get("ai_unavailable") else
+        " (The AI letter did not pass the checks, so a plain letter from the facts was used.)")
     return _back(row["shipment_id"], msg)
 
 

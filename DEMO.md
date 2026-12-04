@@ -49,7 +49,7 @@ from `.env`. The portal itself also asks for `DASHBOARD_PASSWORD` (any user name
 | 3 | Admin | `_a` (or `_a_backup`) → Scans → Demo tools | Replay **case_a** → **Run final verification** | 4 scans, all checks pass; chart shades the exporter's leg; tier 2, **$640 off**; plain-words card (facts sheet without a key). |
 | 4 | Admin → Importer | same | **End review now and issue invoice**; importer **Pay invoice** (4242 card) | Stripe invoice has the adjustment line, terms hash, chain head, the **evidence link** and the logger key fingerprint. `invoice.paid` → Settled. Open the evidence link in a private window: no sign-in needed. |
 | 5 | Admin → Importer | `_b` | Replay **case_b** → **Run final verification**; importer → Proof → **Prepare the claim pack** → open the PDF → fill `[AMOUNT]`, `claims@airline.test` → **Send claim with evidence pack** | Invoice stays whole (air leg is the importer's risk under FCA); claim card shows the deadline countdown; card turns *Sent*; "The e-mail as sent" shows exactly what went. |
-| 6 | Admin | `_tamper`, then `_forged` | Replay **tampered** → verify; replay **forged_handover** → verify | Tampered: *chain broken* → Manual review, nothing billed. Forged: G5 photo reuse + G7 time vs airline record → Manual review. |
+| 6 | Admin | `_tamper`, then `_forged` | Replay **tampered** → verify; replay **forged_handover** → verify | Tampered: *chain broken* → Manual review, nothing billed. Forged: G5 photo reuse + G7 time vs airline record → Manual review. The offline checker on the forged log says *SIGNED LOG INTACT, BUT NOT CLEARED* with the same reasons (exit 3): a clean signature never overrides a held shipment. |
 | 7 | Exporter | **Billing** (sidebar) | Show the bill | Stripe's preview: settled shipments + claim packs as two lines, each marked *matches our record*. |
 | 8 | — | — | Close | "AI writes the terms and the paperwork; signed evidence decides the money." Wealmoor v KLM: proof of condition at handover is what wins airline claims. |
 
@@ -63,6 +63,7 @@ from `.env`. The portal itself also asks for `DASHBOARD_PASSWORD` (any user name
 | Deposit paid but shipment still *Accepted* | `stripe listen` not running or wrong secret; restart it, then Stripe dashboard → Events → resend `checkout.session.completed`. |
 | Replay refused "deposit must be paid" | Use the shipment you pre-paid (`_a_backup`, `_b`, …). |
 | Phone / redirect links broken | Tunnel URL changed: update `APP_BASE_URL`, restart uvicorn, rerun preflight. |
+| Preflight WARN: `_a` already used | A rehearsal used it. Stage a fresh run, or start the demo at step 3 on `_a_backup`. |
 | AI card says unavailable | Expected without `ANTHROPIC_API_KEY`; use `_a_backup` and say the drafter is shown in the eval results. |
 | Anything else mid-demo | Switch to the backup video; the pre-staged shipments are untouched. |
 

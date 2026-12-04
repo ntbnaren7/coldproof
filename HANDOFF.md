@@ -859,7 +859,7 @@ to bill; UI and AI on top of a proven core.
 | 10 | 2 | AI gateway + terms drafter + validator (6-doc eval) | 9 + 14 (reduced) | ✅ done, pushed (6-set eval 100% via a labelled stand-in run; live API eval pending an ANTHROPIC_API_KEY) |
 | 11 | 2 | Explainer (numbers check) + claims agent (pack PDF, letter, send, meter) | 11 + 12 | ✅ done, pushed (explainer falls back to the facts sheet and claims use the plain letter until an ANTHROPIC_API_KEY is set) |
 | 12 | 2 | Dashboard + evidence page (filter by lane / origin / destination country) | 10 | ✅ done, pushed (shared /e/<token> page + offline checker; Case A end to end from an uploaded PO is part of the step 13 dry run) |
-| 13 | 2 | Demo prep: Case A, Case B, tamper replays; dry run | 15 | ✅ done, pushed (stage/archive, preflight, /billing reconciled with Stripe's preview, DEMO.md runbook; dry run of Case A live up to Stripe Checkout — deposits and the post-deposit run need the importer to pay by hand) |
+| 13 | 2 | Demo prep: Case A, Case B, tamper replays; dry run | 15 | ✅ done, pushed (stage/archive, preflight, /billing reconciled with Stripe's preview, DEMO.md runbook; full dry run live after the importer paid the deposits: A tier 2 $640 off, B whole + airline claim sent, tamper chain broken, forged held; invoices carry the evidence link + key fingerprint; /billing $70 matches Stripe. Fixes from it: offline checker no longer says VERIFIED for a held shipment, claim notice wording, preflight on a used `_a`) |
 
 **Cut list for 2 days (first → last):** RFC 3161 TSA (G12 external) → airport weather (G9 stretch) →
 explainer Q&A → eval reduced from 12 to 6 doc sets (already applied) → perceptual photo hash (keep

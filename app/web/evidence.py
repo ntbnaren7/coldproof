@@ -169,10 +169,25 @@ def records(token: str, conn=Depends(_conn)):
                   for c in conn.execute("SELECT * FROM checkpoints WHERE shipment_id = %s"
                                         " ORDER BY chain_seq", (sid,))],
         "devices": devices,
+        "coldproof_findings": _findings(conn, sid),
         "how_to_verify": "python verify.py records.json  (needs: pip install cryptography)",
     }
     return JSONResponse(body, headers={
         **HEADERS, "Content-Disposition": f'attachment; filename="{sid}-records.json"'})
+
+
+def _findings(conn, sid: str) -> dict:
+    """ColdProof's own recorded verdict, for the checker to report. Some checks need data that
+    is not in this file (photo reuse across shipments, location against the airport, the
+    airline's record), so a third party cannot redo them; the checker shows them and only ever
+    lets them make its result stricter, since this part is not signed."""
+    v = verifier.latest(conn, sid)
+    if v is None:
+        return {"verdict": None, "held": []}
+    held = [] if v["verdict"] == "pass" else [
+        {"check": str(f.get("check")), "detail": str(f.get("detail"))[:300]}
+        for f in (v["failures_json"] or [])][:50]
+    return {"verdict": v["verdict"], "at": v["at"].isoformat(), "held": held}
 
 
 @router.get("/e/{token}/verify.py")

@@ -330,7 +330,8 @@ def draft(conn, claim_id: str, user_id: str) -> dict:
                            {"pack_sha256": sha, "letter_source": letter["source"],
                             "ai_failure": failure})
     return {"claim_id": claim_id, "status": "DRAFTED", "pack_sha256": sha,
-            "letter_source": letter["source"], "ai_failure": failure}
+            "letter_source": letter["source"], "ai_failure": failure,
+            "ai_unavailable": not res.ok}
 
 
 def send(conn, claim_id: str, user_id: str, to_email: str, subject: str, body: str) -> dict:

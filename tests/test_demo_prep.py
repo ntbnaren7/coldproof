@@ -163,6 +163,15 @@ def test_preflight_demo_run_check(conn, staged):
     conn.commit()
     level, msg = preflight._run(conn)
     assert level == "PASS" and "run t1 ready" in msg
+    # found in the dry run: a rehearsed _a is a warning (backups still work), a used backup fails
+    conn.execute("UPDATE shipments SET state = 'DEPOSIT_PAID' WHERE id = 'shp_t1_a'")
+    conn.commit()
+    level, msg = preflight._run(conn)
+    assert level == "WARN" and "shp_t1_a is already DEPOSIT_PAID" in msg
+    conn.execute("UPDATE shipments SET state = 'IN_REVIEW_WINDOW' WHERE id = 'shp_t1_b'")
+    conn.commit()
+    level, msg = preflight._run(conn)
+    assert level == "FAIL" and "shp_t1_b is IN_REVIEW_WINDOW" in msg and "stage again" in msg
 
 
 def test_preflight_fails_an_incomplete_run(conn, fake, monkeypatch):
