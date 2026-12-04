@@ -66,8 +66,8 @@ def basis(conn, sid: str) -> dict[str, Any]:
     ver = verifier.latest(conn, sid)
     deposit = (refs["deposit_minor"] or 0) if refs["deposit_paid_at"] else 0
     discount = adj["discount_minor"] if adj else 0
-    sellers = conn.execute("SELECT id, amount_minor, reason FROM seller_adjustments WHERE"
-                           " shipment_id = %s ORDER BY created_at, id", (sid,)).fetchall()
+    sellers = conn.execute("SELECT id, amount_minor, reason, offer_id FROM seller_adjustments"
+                           " WHERE shipment_id = %s ORDER BY created_at, id", (sid,)).fetchall()
     seller_minor = sum(x["amount_minor"] for x in sellers)
     total = s["goods_value_minor"] - deposit - discount - seller_minor
     claims = conn.execute("SELECT against, bearer FROM claims WHERE shipment_id = %s"
@@ -84,8 +84,15 @@ def basis(conn, sid: str) -> dict[str, Any]:
                 "adjustment; the invoice stays as agreed")
     else:
         note = "No temperature adjustment"
-    if sellers:
-        note += f"; seller's adjustment {money(seller_minor, s['currency'])} agreed before issue"
+    agreed = [x for x in sellers if x["offer_id"]]
+    plain = [x for x in sellers if not x["offer_id"]]
+    if plain:
+        note += (f"; seller's adjustment {money(sum(x['amount_minor'] for x in plain), s['currency'])}"
+                 " before issue")
+    if agreed:
+        note += (f"; settlement agreed by both parties after review, "
+                 f"{money(sum(x['amount_minor'] for x in agreed), s['currency'])} off the computed "
+                 "balance (evidence findings remain on record)")
     b = {"shipment_id": sid, "currency": s["currency"], "goods_minor": s["goods_value_minor"],
          "deposit_minor": deposit, "discount_minor": discount, "total_minor": total,
          "adjustment_id": adj["id"] if adj else None, "terms_hash": t["canonical_hash"],
@@ -151,10 +158,16 @@ def _mail_both(conn, s: dict, kind: str, subject: str, body: str) -> None:
                           f"[ColdProof] {subject} - {s['id']}", body))
 
 
-def raise_query(conn, sid: str, user_id: str, reason: str) -> dict:
+def raise_query(conn, sid: str, user_id: str, reason: str, *,
+                proposed_balance_minor: int | None = None, airline_claim: bool = False) -> dict:
+    """Pause finalisation. Optionally propose the balance in the same step (step 9b): the
+    proposal becomes the first settlement offer, with the query's reason."""
+    from app.billing import negotiation
     reason = (reason or "").strip()
     if not 5 <= len(reason) <= 2000:
         raise MoneyPathError(422, "say what is wrong (5 to 2000 characters)")
+    if proposed_balance_minor is not None:
+        negotiation._validate(proposed_balance_minor, reason[:280])
     with conn.transaction():
         s = _shipment(conn, sid, lock=True)
         party = _party_of(conn, user_id, s)
@@ -164,17 +177,30 @@ def raise_query(conn, sid: str, user_id: str, reason: str) -> dict:
         refs = _refs(conn, sid)
         if window_ended(refs) or refs["finalising_at"]:
             raise MoneyPathError(409, "the review window has ended")
+        if proposed_balance_minor is not None:
+            cur = basis(conn, sid)["total_minor"]
+            if not 0 <= proposed_balance_minor <= cur:
+                raise MoneyPathError(409, "the proposed balance must be between $0 and the "
+                                     f"current {money(max(cur, 0), s['currency'])}; nothing "
+                                     "was sent (raise the query again with a valid amount, or "
+                                     "without one)")
         qid = new_id("qry")
-        conn.execute("INSERT INTO review_queries (id, shipment_id, party, user_id, reason)"
-                     " VALUES (%s, %s, %s, %s, %s)", (qid, sid, party, user_id, reason))
+        conn.execute("INSERT INTO review_queries (id, shipment_id, party, user_id, reason,"
+                     " airline_claim) VALUES (%s, %s, %s, %s, %s, %s)",
+                     (qid, sid, party, user_id, reason, bool(airline_claim)))
         audit.append(conn, f"user:{user_id}", "review.formal_query",
-                     {"query_id": qid, "party": party, "reason_hash": canonical_hash(
-                         {"reason": reason})}, shipment_id=sid)
+                     {"query_id": qid, "party": party, "airline_claim": bool(airline_claim),
+                      "reason_hash": canonical_hash({"reason": reason})}, shipment_id=sid)
         fire(conn, sid, "formal_query", f"user:{user_id}", {"query_id": qid})
+        offer = None
+        if proposed_balance_minor is not None:
+            offer = negotiation._insert_offer(
+                conn, _shipment(conn, sid), party, user_id, proposed_balance_minor,
+                reason[:280], airline_claim, qid)
         _mail_both(conn, s, "formal_query", "Formal query raised",
                    f"The {party} raised a formal query on shipment {sid}. Finalisation is "
                    f"paused until both parties sign off.\n\nQuery: {reason}")
-    return {"query_id": qid, "state": "MANUAL_REVIEW"}
+    return {"query_id": qid, "state": "MANUAL_REVIEW", "offer": offer}
 
 
 def signoffs(conn, sid: str, basis_hash: str) -> dict[str, dict]:
@@ -276,7 +302,8 @@ def finalise(conn, client, sid: str, actor: str, *, end_window_now: bool = False
                 client.v1.invoice_items.create(params={
                     "customer": refs["customer_id"], "invoice": invoice_id,
                     "amount": -x["amount_minor"], "currency": s["currency"],
-                    "description": f"Seller's adjustment: {x['reason']}"[:500],
+                    "description": (x["reason"] if x["offer_id"]
+                                    else f"Seller's adjustment: {x['reason']}")[:500],
                     "metadata": {**ROLE, "shipment_id": sid, "kind": "seller_adjustment",
                                  "seller_adjustment_id": x["id"]},
                 }, options=idem(sid, "seller_adjustment", x["id"]))
@@ -352,6 +379,8 @@ def finalise(conn, client, sid: str, actor: str, *, end_window_now: bool = False
                 shipment_id=sid)
             shipment_machine.fire(conn, sid, trigger, actor,
                                   {"invoice_id": invoice_id, "basis_hash": b["hash"]})
+            from app.billing import negotiation       # offers not taken up close with issue
+            negotiation.close_open(conn, sid, "outdated", None)
             _mail_both(conn, locked, "invoice", "Invoice finalised",
                        f"Invoice {getattr(inv, 'number', None) or invoice_id} for shipment "
                        f"{sid}: {money(inv.total, s['currency'])} due.\n{b['note']}.\n"
@@ -471,6 +500,8 @@ def seller_adjustment(conn, sid: str, user_id: str, amount_minor: int, reason: s
         conn.execute("INSERT INTO seller_adjustments (id, shipment_id, amount_minor, reason,"
                      " created_by) VALUES (%s, %s, %s, %s, %s)",
                      (aid, sid, amount_minor, reason, user_id))
+        from app.billing import negotiation       # open offers were made on the old amount
+        negotiation.close_open(conn, sid, "outdated", None)
         audit.append(conn, f"user:{user_id}", "invoice.seller_adjustment",
                      {"seller_adjustment_id": aid, "amount_minor": amount_minor,
                       "reason": reason, "previous_total_minor": b["total_minor"]},

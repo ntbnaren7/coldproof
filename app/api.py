@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app import auth, db
-from app.billing import finalise, money_path, platform, stripe_client
+from app.billing import finalise, money_path, negotiation, platform, stripe_client
 from app.webhooks import stripe_hooks
 from app.ingest import readings as ingest_mod
 from app.rules import service as rules
@@ -309,6 +309,23 @@ def send_meters(conn) -> list:
 
 class QueryIn(BaseModel):
     reason: str = Field(min_length=5, max_length=2000)
+    proposed_balance_minor: int | None = Field(default=None, ge=0)
+    airline_claim: bool = False
+
+
+class OfferIn(BaseModel):
+    balance_minor: int = Field(ge=0)
+    reason: str = Field(min_length=5, max_length=280)
+    airline_claim: bool = False
+
+
+class AcceptOfferIn(BaseModel):
+    balance_minor: int = Field(ge=0)
+    basis_hash: str = Field(min_length=64, max_length=64)
+
+
+class MessageIn(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
 
 
 class SignOffIn(BaseModel):
@@ -357,7 +374,9 @@ def finalise_due(user=Depends(auth.require_party("admin")), conn=Depends(get_con
 def formal_query(shipment_id: str, body: QueryIn, user=Depends(auth.require_user),
                  conn=Depends(get_conn)):
     def go():
-        r = finalise.raise_query(conn, shipment_id, user["id"], body.reason)
+        r = finalise.raise_query(conn, shipment_id, user["id"], body.reason,
+                                 proposed_balance_minor=body.proposed_balance_minor,
+                                 airline_claim=body.airline_claim)
         conn.commit()
         return r
     return _money(go)
@@ -385,6 +404,85 @@ def seller_adjustment(shipment_id: str, body: SellerAdjIn, user=Depends(auth.req
     def go():
         r = finalise.seller_adjustment(conn, shipment_id, user["id"], body.amount_minor,
                                        body.reason)
+        conn.commit()
+        return r
+    return _money(go)
+
+
+@router.get("/api/shipments/{shipment_id}/settlement")
+def settlement_view(shipment_id: str, user=Depends(auth.require_user), conn=Depends(get_conn)):
+    """Offers, outcomes and messages. Parties + admin only."""
+    s = conn.execute("SELECT * FROM shipments WHERE id = %s", (shipment_id,)).fetchone()
+    if s is None or (user["party"] != "admin" and user["org_id"] not in
+                     (s["exporter_id"], s["importer_id"])):
+        raise HTTPException(404, "shipment not found")
+    return negotiation.view(conn, shipment_id)
+
+
+@router.post("/shipments/{shipment_id}/offers")
+def make_offer(shipment_id: str, body: OfferIn, user=Depends(auth.require_user),
+               conn=Depends(get_conn)):
+    def go():
+        r = negotiation.make_offer(conn, shipment_id, user["id"], body.balance_minor,
+                                   body.reason, body.airline_claim)
+        conn.commit()
+        return r
+    return _money(go)
+
+
+@router.post("/shipments/{shipment_id}/offers/{offer_id}/accept")
+def accept_offer(shipment_id: str, offer_id: str, body: AcceptOfferIn,
+                 user=Depends(auth.require_user), conn=Depends(get_conn)):
+    """Accepting = both sign-offs on that exact amount; the invoice is issued at once."""
+    def go():
+        try:
+            r = negotiation.accept(conn, shipment_id, user["id"], offer_id, body.balance_minor,
+                                   body.basis_hash)
+        finally:
+            conn.commit()                      # keeps an 'outdated' outcome if one was recorded
+        r["invoice"] = finalise.finalise(conn, exporter_client(conn, shipment_id), shipment_id,
+                                         f"user:{user['id']}")
+        conn.commit()
+        return r
+    return _money(go)
+
+
+@router.post("/shipments/{shipment_id}/offers/{offer_id}/withdraw")
+def withdraw_offer(shipment_id: str, offer_id: str, user=Depends(auth.require_user),
+                   conn=Depends(get_conn)):
+    def go():
+        r = negotiation.withdraw(conn, shipment_id, user["id"], offer_id)
+        conn.commit()
+        return r
+    return _money(go)
+
+
+@router.post("/shipments/{shipment_id}/messages")
+def post_message(shipment_id: str, body: MessageIn, user=Depends(auth.require_user),
+                 conn=Depends(get_conn)):
+    def go():
+        r = negotiation.post_message(conn, shipment_id, user["id"], body.body)
+        conn.commit()
+        return r
+    return _money(go)
+
+
+@router.post("/shipments/{shipment_id}/issue")
+def issue_after_signoff(shipment_id: str, user=Depends(auth.require_user),
+                        conn=Depends(get_conn)):
+    """Retry issuing once both parties have signed (e.g. Stripe was briefly unreachable).
+    Either party or an admin; finalise() itself refuses unless both sign-offs are on the
+    current amount."""
+    s = conn.execute("SELECT * FROM shipments WHERE id = %s", (shipment_id,)).fetchone()
+    if s is None or (user["party"] != "admin" and user["org_id"] not in
+                     (s["exporter_id"], s["importer_id"])):
+        raise HTTPException(404, "shipment not found")
+    if s["state"] != "MANUAL_REVIEW":
+        return JSONResponse({"detail": "only for a signed-off manual review"}, status_code=409)
+
+    def go():
+        r = finalise.finalise(conn, exporter_client(conn, shipment_id), shipment_id,
+                              f"user:{user['id']}")
         conn.commit()
         return r
     return _money(go)

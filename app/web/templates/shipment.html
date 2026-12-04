@@ -21,7 +21,7 @@
   'IN_IMPORTER_LEG': ('Out for delivery', "The importer's leg: from collection at the destination terminal to their premises."),
   'DELIVERED': ('Delivered, awaiting verification', 'All four scans are in. The signed temperature log is checked before any money moves.'),
   'VERIFIED': ('Evidence verified', 'The log checked out. The settlement is being computed from the agreed terms.'),
-  'MANUAL_REVIEW': ('Needs a decision', 'Something did not check out or a party raised a query. Nothing is billed until both parties sign off.'),
+  'MANUAL_REVIEW': ('Needs a decision', 'Something did not check out or a party raised a query. Nothing is billed until both parties agree on one amount.'),
   'IN_REVIEW_WINDOW': ('Settlement under review', 'The settlement is ready. Either party may raise a formal query before the invoice is issued.'),
   'FINALISED': ('Invoice issued', "The final invoice is on Stripe. The importer pays it on Stripe's secure page."),
   'SETTLED': ('Paid and settled', 'The balance is paid. This shipment is complete.'),
@@ -111,8 +111,8 @@
     <div class="cx-next-body"><p>The settlement is computed.{% if inv and inv.hours_left is not none %} The review window closes in <b>{{ '%.0f' | format(inv.hours_left) }} h</b>{% endif %}; then the invoice is issued automatically. {% if my_side in ('exporter', 'importer') %}If something is wrong, raise a formal query in the <a href="#invoice" data-tab-link="invoice">Invoice</a> tab.{% endif %}</p>
       {% if is_admin and s.is_demo and demo_mode() %}<form method="post" action="/ui/shipments/{{ s.id }}/finalise"><button class="cx-btn primary" type="submit">End review now and issue invoice</button><small class="cx-hint">Demo only; logged.</small></form>{% endif %}</div>
   {% elif s.state == 'MANUAL_REVIEW' %}
-    <div class="cx-next-body"><p>Both the exporter and the importer sign off on the amount shown before the invoice is issued.{% if inv %} Signed so far: exporter {{ '✓' if 'exporter' in inv.signed else '—' }}, importer {{ '✓' if 'importer' in inv.signed else '—' }}.{% endif %}</p>
-      {% if my_side in ('exporter', 'importer') and inv %}<a class="cx-btn primary" href="#invoice" data-tab-link="invoice">Review and sign off</a>{% endif %}</div>
+    <div class="cx-next-body"><p>The exporter and the importer agree the balance before the invoice is issued: either party proposes an amount and the other accepts or counters, or both sign off the amount shown.{% if inv and inv.neg.open and (my_side in ('exporter', 'importer') or is_admin) %} Open offer: <b>{{ inv.neg.open.balance_minor | money(s.currency) }}</b> from the {{ inv.neg.open.party }}.{% elif inv %} Signed so far: exporter {{ '✓' if 'exporter' in inv.signed else '—' }}, importer {{ '✓' if 'importer' in inv.signed else '—' }}.{% endif %}</p>
+      {% if my_side in ('exporter', 'importer') and inv %}<a class="cx-btn primary" href="#invoice" data-tab-link="invoice">{% if inv.neg.open and inv.neg.open.party != my_side %}Review the offer{% else %}Agree the amount{% endif %}</a>{% endif %}</div>
   {% elif s.state == 'FINALISED' %}
     {% if my_side == 'importer' and stripe_refs.hosted_invoice_url %}<div class="cx-next-body"><p>Pay the balance of <b>{{ stripe_refs.invoice_total_minor | money(s.currency) }}</b> on Stripe's secure invoice page.</p><a class="cx-btn primary" href="{{ stripe_refs.hosted_invoice_url }}" target="_blank" rel="noopener">Pay invoice</a></div>
     {% else %}{{ waiting('importer', 'pay the invoice') }}{% endif %}
@@ -292,13 +292,14 @@
   <div class="cx-card cx-invoice">
     <div class="cx-card-head"><div><h2>Balance invoice{% if stripe_refs.invoice_number %} <span class="mono cx-muted">{{ stripe_refs.invoice_number }}</span>{% endif %}</h2>
       <p>Every line comes from stored, signed records. Stripe's own total must match ours to the cent before it is issued.</p></div>
-      {% if s.state == 'SETTLED' %}<span class="cx-badge good">Paid</span>{% elif s.state == 'FINALISED' %}<span class="cx-badge info">Issued</span>{% elif s.state == 'MANUAL_REVIEW' %}<span class="cx-badge warn">Awaiting sign-off</span>{% else %}<span class="cx-badge">Draft · in review</span>{% endif %}</div>
+      {% if s.state == 'SETTLED' %}<span class="cx-badge good">Paid</span>{% elif s.state == 'FINALISED' %}<span class="cx-badge info">Issued</span>{% elif s.state == 'MANUAL_REVIEW' %}<span class="cx-badge warn">Awaiting agreement</span>{% else %}<span class="cx-badge">Draft · in review</span>{% endif %}</div>
     <div class="cx-lines">
       <div class="cx-line"><span>Goods value</span><span class="num">{{ b.goods_minor | money(b.currency) }}</span></div>
       <div class="cx-line"><span>Less deposit paid</span><span class="num">− {{ b.deposit_minor | money(b.currency) }}</span></div>
-      {% for x in b.sellers %}<div class="cx-line"><span>Seller's adjustment<small>{{ x.reason }}</small></span><span class="num">− {{ x.amount_minor | money(b.currency) }}</span></div>{% endfor %}
       {% if b.discount_minor %}<div class="cx-line hot"><span>Temperature adjustment, tier {{ b.adjustment.tier }}<small>{{ b.adjustment.pct_bp | pct }} of the goods value, from the verified log</small></span><span class="num">− {{ b.discount_minor | money(b.currency) }}</span></div>{% endif %}
-      <div class="cx-line total"><span>Balance due</span><span class="num">{{ b.total_minor | money(b.currency) }}</span></div>
+      {% if b.sellers %}<div class="cx-line cx-subtotal"><span>Computed balance<small>From the terms and the evidence</small></span><span class="num">{{ inv.computed_minor | money(b.currency) }}</span></div>{% endif %}
+      {% for x in b.sellers %}<div class="cx-line"><span>{% if x.offer_id %}Agreed settlement<small>{{ x.reason[19:] if x.reason.startswith('Agreed settlement: ') else x.reason }}</small>{% else %}Seller's adjustment<small>{{ x.reason }}</small>{% endif %}</span><span class="num">− {{ x.amount_minor | money(b.currency) }}</span></div>{% endfor %}
+      <div class="cx-line total"><span>{% if b.sellers | selectattr('offer_id') | list %}Agreed balance due{% else %}Balance due{% endif %}</span><span class="num">{{ b.total_minor | money(b.currency) }}</span></div>
     </div>
     <p class="cx-card-note">{{ b.note }}.</p>
     <div class="cx-card-foot cx-actions">
@@ -313,8 +314,60 @@
   </div>
 
   {% if s.state == 'MANUAL_REVIEW' %}
+  {% set neg = inv.neg %}{% set o = neg.open %}{% set other = 'importer' if my_side == 'exporter' else 'exporter' %}
+  <div class="cx-card cx-why">
+    <div class="cx-card-head"><div><h2>Why this needs both parties</h2>
+      <p>Nothing is billed until the exporter and the importer agree on one exact amount. These findings stay on record whatever is agreed.</p></div>
+      {% if neg.airline_claim %}<span class="cx-badge warn">Possible airline claim</span>{% endif %}</div>
+    <ul class="cx-list">
+      {% for f in inv.flags %}<li><span class="cx-list-k">{{ 'Failed check' if f.severity == 'fail' else 'Flagged' }}<small>evidence</small></span><span>{{ f.detail }}</span></li>{% endfor %}
+      {% for q in inv.queries %}<li><span class="cx-list-k">Formal query<small>{{ q.party }} · {{ q.created_at.strftime('%d %b %H:%M') }}</small></span><span>{{ q.reason }}</span></li>{% endfor %}
+      {% if not inv.flags and not inv.queries %}<li><span class="cx-list-k">Review</span><span>The shipment was sent to manual review.</span></li>{% endif %}
+    </ul>
+  </div>
+
+  <div class="cx-card" id="settle">
+    <div class="cx-card-head"><div><h2>Agree the amount</h2>
+      <p>Either party proposes the balance due. The other accepts it, which signs it off for both and issues the invoice, or makes a counter-offer. Offers can be anywhere from $0 up to the current {{ b.total_minor | money(b.currency) }}.</p></div></div>
+    {% if o %}
+    <div class="cx-offer {{ 'mine' if o.party == my_side else '' }}">
+      <div class="cx-offer-head"><span class="cx-offer-amt num">{{ o.balance_minor | money(b.currency) }}</span>
+        <span>proposed by the <b>{{ o.party }}</b> · {{ o.created_at.strftime('%d %b %H:%M') }} UTC{% if o.base_total_minor > o.balance_minor %} · {{ (o.base_total_minor - o.balance_minor) | money(b.currency) }} off{% endif %}</span>
+        {% if o.airline_claim %}<span class="cx-badge warn">Possible airline claim</span>{% endif %}</div>
+      <p class="cx-offer-why">{{ o.reason }}</p>
+      {% if my_side in ('exporter', 'importer') and not stripe_refs.finalising_at %}
+      <div class="cx-actions">
+        {% if o.party != my_side %}
+        <form method="post" action="/ui/shipments/{{ s.id }}/offer/{{ o.id }}/accept"><input type="hidden" name="balance_minor" value="{{ o.balance_minor }}"><input type="hidden" name="basis_hash" value="{{ b.hash }}"><button class="cx-btn primary" type="submit">Accept {{ o.balance_minor | money(b.currency) }} and issue the invoice</button></form>
+        {% else %}
+        <span class="cx-hint">Waiting for the {{ other }} to accept or counter.</span>
+        <form method="post" action="/ui/shipments/{{ s.id }}/offer/{{ o.id }}/withdraw"><button class="cx-btn" type="submit">Withdraw offer</button></form>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% if my_side in ('exporter', 'importer') and not stripe_refs.finalising_at and b.total_minor >= 0 %}
+    <details class="cx-card-foot" {% if not o %}open{% endif %}>
+      <summary>{% if o and o.party != my_side %}Make a counter-offer{% elif o %}Replace your offer{% else %}Propose a balance{% endif %}</summary>
+      <form method="post" action="/ui/shipments/{{ s.id }}/offer" class="cx-form-grid">
+        <label>Balance due (USD)<input type="text" name="balance" inputmode="decimal" required maxlength="20" placeholder="{{ '%.2f' | format(b.total_minor / 100) }}"><small>Between $0 and {{ b.total_minor | money(b.currency) }}.</small></label>
+        <label style="grid-column: span 2">Reason (the other party sees this; it goes on the invoice if agreed)<input type="text" name="reason" minlength="5" maxlength="280" required placeholder="e.g. Handover time does not match the airline; top pallet soft"></label>
+        <label class="cx-check"><input type="checkbox" name="airline_claim" value="true"> Possible airline claim</label>
+        <div><button class="cx-btn" type="submit">Send offer as {{ my_side }}</button></div>
+      </form>
+    </details>
+    {% endif %}
+    {% set past = neg.offers | selectattr('outcome') | list %}
+    {% if past %}
+    <details class="cx-card-foot"><summary>{{ past | length }} earlier offer{{ 's' if past | length != 1 }}</summary>
+      <ul class="cx-list">{% for x in past %}<li><span class="cx-list-k">{{ x.balance_minor | money(b.currency) }}<small>{{ x.party }} · {{ x.created_at.strftime('%d %b %H:%M') }}</small></span><span>{{ x.outcome | title }}. {{ x.reason }}</span></li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+  </div>
+
   <div class="cx-card">
-    <div class="cx-card-head"><h2>Sign-off</h2><p>Both parties agree to issue the invoice at exactly <b>{{ b.total_minor | money(b.currency) }}</b>. If the amount changes, earlier sign-offs no longer count.</p></div>
+    <div class="cx-card-head"><h2>Or sign off the current amount</h2><p>Both parties agree to issue the invoice at exactly <b>{{ b.total_minor | money(b.currency) }}</b>. If the amount changes, earlier sign-offs no longer count.</p></div>
     <div class="cx-signoffs">
       {% for party in ['exporter', 'importer'] %}<div class="cx-signoff {{ 'done' if party in inv.signed else '' }}"><span class="cx-stop-dot">{% if party in inv.signed %}{{ icon('check', 12) }}{% endif %}</span><div><b>{{ party | title }}</b><small>{% if party in inv.signed %}Signed {{ inv.signed[party].created_at.strftime('%d %b %H:%M') }} UTC{% else %}Waiting{% endif %}</small></div></div>{% endfor %}
     </div>
@@ -325,6 +378,9 @@
       <div><button class="cx-btn primary" type="submit">Sign off {{ b.total_minor | money(b.currency) }} as {{ my_side }}</button></div>
     </form>
     {% endif %}
+    {% if inv.signed | length == 2 %}
+    <form method="post" action="/ui/shipments/{{ s.id }}/issue" class="cx-card-foot"><button class="cx-btn primary" type="submit">Both signed: issue the invoice now</button> <span class="cx-hint">Use this if issuing did not finish (for example Stripe was briefly unreachable).</span></form>
+    {% endif %}
   </div>
   {% endif %}
 
@@ -333,28 +389,44 @@
     <summary><span>{{ icon('alert', 14) }} Raise a formal query</span><small>Pauses the invoice until both parties sign off</small></summary>
     <form method="post" action="/ui/shipments/{{ s.id }}/query" class="cx-card-body cx-stack">
       <label>What is wrong with this settlement?<textarea name="reason" rows="3" minlength="5" maxlength="2000" required></textarea></label>
+      <label>Propose a balance (optional, USD)<input type="text" name="proposed" inputmode="decimal" maxlength="20" placeholder="{{ '%.2f' | format(b.total_minor / 100) }}"><small>Between $0 and {{ b.total_minor | money(b.currency) }}. The {{ 'importer' if my_side == 'exporter' else 'exporter' }} can accept it or counter.</small></label>
+      <label class="cx-check"><input type="checkbox" name="airline_claim" value="true"> Possible airline claim</label>
       <div><button class="cx-btn" type="submit">Raise query as {{ my_side }}</button></div>
     </form>
   </details>
   {% endif %}
 
-  {% if inv.queries or inv.sellers %}
+  {% if s.state != 'MANUAL_REVIEW' and (inv.queries or inv.sellers or inv.neg.offers) %}
   <div class="cx-card">
-    <div class="cx-card-head"><h2>Queries and corrections</h2></div>
+    <div class="cx-card-head"><div><h2>Queries and corrections</h2></div>{% if inv.neg.airline_claim %}<span class="cx-badge warn">Possible airline claim</span>{% endif %}</div>
     <ul class="cx-list">
       {% for q in inv.queries %}<li><span class="cx-list-k">Query<small>{{ q.party }} · {{ q.created_at.strftime('%d %b %H:%M') }}</small></span><span>{{ q.reason }}</span></li>{% endfor %}
-      {% for c in inv.sellers %}<li><span class="cx-list-k">Price reduced<small>exporter · {{ c.created_at.strftime('%d %b %H:%M') }}</small></span><span>− {{ c.amount_minor | money(s.currency) }}. {{ c.reason }}</span></li>{% endfor %}
+      {% for x in inv.neg.offers | reverse %}<li><span class="cx-list-k">Offer {{ x.balance_minor | money(s.currency) }}<small>{{ x.party }} · {{ x.created_at.strftime('%d %b %H:%M') }}</small></span><span>{{ (x.outcome or 'not taken up') | title }}. {{ x.reason }}</span></li>{% endfor %}
+      {% for c in inv.sellers if not c.offer_id %}<li><span class="cx-list-k">Price reduced<small>exporter · {{ c.created_at.strftime('%d %b %H:%M') }}</small></span><span>− {{ c.amount_minor | money(s.currency) }}. {{ c.reason }}</span></li>{% endfor %}
     </ul>
   </div>
   {% endif %}
 
-  {% if s.state in ('IN_REVIEW_WINDOW', 'MANUAL_REVIEW') and my_side == 'exporter' and not stripe_refs.finalising_at %}
+  {% if inv.neg.messages or (s.state in ('IN_REVIEW_WINDOW', 'MANUAL_REVIEW') and my_side in ('exporter', 'importer')) %}
+  <div class="cx-card">
+    <div class="cx-card-head"><div><h2>Messages</h2><p>Between the exporter and the importer, kept with the evidence. Messages never change the amount; only an accepted offer or both sign-offs do.</p></div></div>
+    {% if inv.neg.messages %}<div class="cx-thread">{% for m in inv.neg.messages %}<div class="cx-msg {{ 'mine' if m.party == my_side else '' }}"><small>{{ m.party | title }} · {{ m.created_at.strftime('%d %b %H:%M') }} UTC</small><p>{{ m.body }}</p></div>{% endfor %}</div>{% endif %}
+    {% if s.state in ('IN_REVIEW_WINDOW', 'MANUAL_REVIEW') and my_side in ('exporter', 'importer') and not stripe_refs.finalising_at %}
+    <form method="post" action="/ui/shipments/{{ s.id }}/message" class="cx-card-foot cx-stack">
+      <label>Message to the {{ 'importer' if my_side == 'exporter' else 'exporter' }}<textarea name="body" rows="2" maxlength="2000" required></textarea></label>
+      <div><button class="cx-btn" type="submit">Send as {{ my_side }}</button></div>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if s.state == 'IN_REVIEW_WINDOW' and my_side == 'exporter' and not stripe_refs.finalising_at %}
   <details class="cx-card cx-admin">
     <summary><span>{{ icon('alert', 14) }} Reduce the price before issuing</span><small>Seller's adjustment · only possible before the invoice is sent</small></summary>
     <form method="post" action="/ui/shipments/{{ s.id }}/seller-adjustment" class="cx-card-body cx-form-grid">
       <label>Amount to take off (USD)<input type="text" name="amount" inputmode="decimal" required maxlength="20" placeholder="100.00"><small>At most {{ b.total_minor | money(b.currency) }}.</small></label>
       <label style="grid-column: span 2">Reason (shown on the invoice)<input type="text" name="reason" minlength="5" maxlength="300" required placeholder="e.g. Two cartons arrived soft, agreed with the importer"></label>
-      <div class="cx-note">This adds a line to the invoice and cannot be undone. {% if s.state == 'MANUAL_REVIEW' %}Both parties then sign off again on the new amount.{% else %}The invoice is issued with it when the review window ends.{% endif %} Once the invoice is sent, the amount can no longer be changed.</div>
+      <div class="cx-note">This adds a line to the invoice and cannot be undone. The invoice is issued with it when the review window ends. Once the invoice is sent, the amount can no longer be changed. (In manual review, propose a balance instead.)</div>
       <div><button class="cx-btn" type="submit">Reduce the price</button></div>
     </form>
   </details>

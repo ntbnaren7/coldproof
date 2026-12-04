@@ -321,7 +321,14 @@ def _invoice_view(conn, s, refs) -> dict | None:
         b = finalise.basis(conn, s["id"])
     except money_path.MoneyPathError:
         return None
+    from app.billing import negotiation
+    from app.verifier import service as verifier
+    ver = verifier.latest(conn, s["id"])
+    flags = [f for f in (ver["failures_json"] or []) if f.get("severity") != "pass"] \
+        if ver and ver["verdict"] != "pass" else []
     return {"b": b, "signed": finalise.signoffs(conn, s["id"], b["hash"]),
+            "neg": negotiation.view(conn, s["id"]), "flags": flags,
+            "computed_minor": b["total_minor"] + b["seller_minor"],
             "hours_left": finalise.review_hours_left(refs),
             "window_open": not finalise.window_ended(refs),
             "queries": conn.execute("SELECT * FROM review_queries WHERE shipment_id = %s"
@@ -486,15 +493,114 @@ def ui_replay(sid: str, scenario: str = Form(..., max_length=20), user=Depends(_
                  "records stored. Run the final verification next.")
 
 
+def _usd_minor(amount: str) -> int:
+    """'4600' or '4600.50' -> cents. Raises ValueError with a readable message."""
+    import re as _re
+    a = (amount or "").strip().replace(",", "")
+    if not _re.fullmatch(r"\d{1,9}(\.\d{1,2})?", a):
+        raise ValueError("amount must look like 100 or 100.50")
+    whole, _, frac = a.partition(".")
+    return int(whole) * 100 + int((frac + "00")[:2])
+
+
 @router.post("/ui/shipments/{sid}/query")
-def ui_query(sid: str, reason: str = Form(..., max_length=2000), user=Depends(_ui_user),
-             conn=Depends(get_conn)):
+def ui_query(sid: str, reason: str = Form(..., max_length=2000),
+             proposed: str = Form("", max_length=20), airline_claim: bool = Form(False),
+             user=Depends(_ui_user), conn=Depends(get_conn)):
     from app.billing import finalise
+    try:
+        minor = _usd_minor(proposed) if proposed.strip() else None
+    except ValueError as e:
+        return _back(sid, str(e), ok=False)
 
     def go():
-        finalise.raise_query(conn, sid, user["id"], reason)
+        r = finalise.raise_query(conn, sid, user["id"], reason, proposed_balance_minor=minor,
+                                 airline_claim=airline_claim)
         conn.commit()
-    return _money_action(sid, go, "Formal query raised; finalisation paused for manual review")
+        return _back(sid, "Formal query raised; finalisation paused for manual review" + (
+            f". Your proposed balance of {finalise.money(minor)} is waiting for the other party"
+            if r["offer"] else ""))
+    return _money_action(sid, go, "")
+
+
+@router.post("/ui/shipments/{sid}/offer")
+def ui_offer(sid: str, balance: str = Form(..., max_length=20),
+             reason: str = Form(..., max_length=280), airline_claim: bool = Form(False),
+             user=Depends(_ui_user), conn=Depends(get_conn)):
+    from app.billing import finalise, negotiation
+    try:
+        minor = _usd_minor(balance)
+    except ValueError as e:
+        return _back(sid, str(e), ok=False)
+
+    def go():
+        negotiation.make_offer(conn, sid, user["id"], minor, reason, airline_claim)
+        conn.commit()
+        return _back(sid, f"Offer of {finalise.money(minor)} sent; waiting for the other party")
+    return _money_action(sid, go, "")
+
+
+@router.post("/ui/shipments/{sid}/offer/{oid}/accept")
+def ui_accept_offer(sid: str, oid: str, balance_minor: int = Form(..., ge=0),
+                    basis_hash: str = Form(..., max_length=64), user=Depends(_ui_user),
+                    conn=Depends(get_conn)):
+    from app import api
+    from app.billing import finalise, negotiation
+
+    def go():
+        try:
+            r = negotiation.accept(conn, sid, user["id"], oid, balance_minor, basis_hash)
+        finally:
+            conn.commit()                      # keeps an 'outdated' outcome if one was recorded
+        inv = finalise.finalise(conn, api.exporter_client(conn, sid), sid, f"user:{user['id']}")
+        conn.commit()
+        return _back(sid, f"Settlement agreed at {finalise.money(r['balance_minor'])}; invoice "
+                     f"finalised and sent: {finalise.money(r['balance_minor'])} due"
+                     if inv.get("status") != "already_finalised" else
+                     f"Settlement agreed at {finalise.money(r['balance_minor'])}; the invoice "
+                     "is already issued")
+    return _money_action(sid, go, "")
+
+
+@router.post("/ui/shipments/{sid}/offer/{oid}/withdraw")
+def ui_withdraw_offer(sid: str, oid: str, user=Depends(_ui_user), conn=Depends(get_conn)):
+    from app.billing import negotiation
+
+    def go():
+        negotiation.withdraw(conn, sid, user["id"], oid)
+        conn.commit()
+    return _money_action(sid, go, "Offer withdrawn")
+
+
+@router.post("/ui/shipments/{sid}/message")
+def ui_message(sid: str, body: str = Form(..., max_length=2000), user=Depends(_ui_user),
+               conn=Depends(get_conn)):
+    from app.billing import negotiation
+
+    def go():
+        negotiation.post_message(conn, sid, user["id"], body)
+        conn.commit()
+    return _money_action(sid, go, "Message posted")
+
+
+@router.post("/ui/shipments/{sid}/issue")
+def ui_issue(sid: str, user=Depends(_ui_user), conn=Depends(get_conn)):
+    """Retry issuing after both sign-offs (e.g. Stripe was briefly unreachable)."""
+    from app import api
+    from app.billing import finalise
+    s = conn.execute("SELECT * FROM shipments WHERE id = %s", (sid,)).fetchone()
+    if s is None:
+        raise HTTPException(404)
+    if user["party"] != "admin" and user["org_id"] not in (s["exporter_id"], s["importer_id"]):
+        return _back(sid, "only this shipment's parties can issue the invoice", ok=False)
+    if s["state"] != "MANUAL_REVIEW":
+        return _back(sid, "nothing to issue in this state", ok=False)
+
+    def go():
+        inv = finalise.finalise(conn, api.exporter_client(conn, sid), sid, f"user:{user['id']}")
+        conn.commit()
+        return _back(sid, f"Invoice finalised and sent: {finalise.money(inv['total_minor'])} due")
+    return _money_action(sid, go, "")
 
 
 @router.post("/ui/shipments/{sid}/signoff")
@@ -520,12 +626,11 @@ def ui_signoff(sid: str, basis_hash: str = Form(..., max_length=64),
 def ui_seller_adjustment(sid: str, amount: str = Form(..., max_length=20),
                          reason: str = Form(..., max_length=300), user=Depends(_ui_user),
                          conn=Depends(get_conn)):
-    import re as _re
     from app.billing import finalise
-    if not _re.fullmatch(r"\d{1,9}(\.\d{1,2})?", amount.strip()):
-        return _back(sid, "amount must look like 100 or 100.50", ok=False)
-    whole, _, frac = amount.strip().partition(".")
-    minor = int(whole) * 100 + int((frac + "00")[:2])
+    try:
+        minor = _usd_minor(amount)
+    except ValueError as e:
+        return _back(sid, str(e), ok=False)
 
     def go():
         r = finalise.seller_adjustment(conn, sid, user["id"], minor, reason)

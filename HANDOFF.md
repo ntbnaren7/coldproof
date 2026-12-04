@@ -855,7 +855,7 @@ to bill; UI and AI on top of a proven core.
 | 7 | 2 | Live scans (G1–G4, G11, G13) + geofence wired in | 4 | ✅ done, pushed (phone scans verified through the tunnel) |
 | 8 | 2 | Finalise + settle + our meters (sandbox B) | 7 + 13 | ✅ done, pushed (clean / Case A / Case B / tampered run live in the sandbox; A and tampered paid and settled) |
 | 9 | 2 | Guardrails G5, G7, G8, G9 | 8 | ✅ done, pushed (forged_handover live → MANUAL_REVIEW via G7 + G5 + G6; honest case_a live → pass, $640 off) |
-| 9b | 2 | Negotiated settlement: offers / counter-offers, message thread, airline-claim tag (manual review and formal query) | new | either party proposes; acceptance = both sign-offs; flags never cleared; amount within [0, balance]; before issue only |
+| 9b | 2 | Negotiated settlement: offers / counter-offers, message thread, airline-claim tag (manual review and formal query) | new | ✅ done, pushed (offer → counter → accept → invoice tried live in the sandbox) |
 | 10 | 2 | AI gateway + terms drafter + validator (6-doc eval) | 9 + 14 (reduced) | cited proposal; invented citation rejected; conflict → question; injection ignored + logged |
 | 11 | 2 | Explainer (numbers check) + claims agent (pack PDF, letter, send, meter) | 11 + 12 | invented number rejected → facts table; claim send → SENT + meter |
 | 12 | 2 | Dashboard + evidence page (filter by lane / origin / destination country) | 10 | Case A end to end from an uploaded PO (manual) |
