@@ -5,6 +5,7 @@ against known codes before use.
 """
 
 import os
+from datetime import UTC, datetime
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -212,6 +213,10 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
         drafting = {"docs": drafter.documents(conn, sid), "proposal": prop,
                     "prefill": drafter.form_values(prop), "schedule": drafter.schedule(prop),
                     "max_docs": drafter.MAX_DOCS}
+    from app.ai import explainer
+    from app.claims import agent as claims_agent
+    explanation = explainer.latest(conn, sid) if pricing else None
+    claims = claims_agent.for_shipment(conn, sid)
     airline: dict[str, list] = {}
     for g in inp.guardrails:
         if g["guardrail"] in ("G7", "G8") and g.get("kind"):
@@ -222,7 +227,8 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
                   range_mC=terms.get("range_mC"), checks=CHECKS, latest_verification=latest,
                   matches_stored=bool(latest and latest["input_hash"] == report.input_hash),
                   pricing=pricing, stripe_refs=stripe_refs, terms_row=terms_row, inv=inv,
-                  airline=airline, drafting=drafting,
+                  airline=airline, drafting=drafting, explanation=explanation,
+                  claims=claims, now_utc=datetime.now(UTC),
                   flash_ok=flash(request, "ok"), flash_err=flash(request, "err"),
                   deposit_flag=request.query_params.get("deposit"))
 
@@ -726,6 +732,60 @@ def ui_seller_adjustment(sid: str, amount: str = Form(..., max_length=20),
                      f"{finalise.money(r['total_minor'])}. Any earlier sign-offs must be "
                      "given again on the new amount.")
     return _money_action(sid, go, "")
+
+
+@router.post("/ui/shipments/{sid}/explain")
+def ui_explain(sid: str, user=Depends(_ui_user), conn=Depends(get_conn)):
+    from app.ai import explainer
+    s = conn.execute("SELECT * FROM shipments WHERE id = %s", (sid,)).fetchone()
+    if s is None or (user["party"] != "admin" and user["org_id"] not in
+                     (s["exporter_id"], s["importer_id"])):
+        raise HTTPException(404)
+    r = explainer.explain(conn, sid, f"user:{user['id']}")
+    conn.commit()
+    if r["status"] == "pass":
+        return _back(sid, "Explanation ready: every number in it matches the evidence")
+    if r["status"] == "no_facts":
+        return _back(sid, "Nothing to explain yet", ok=False)
+    return _back(sid, "The written explanation did not pass the numbers check, so the facts are "
+                 "shown as they are", ok=False)
+
+
+@router.post("/ui/claims/{cid}/draft")
+def ui_claim_draft(cid: str, user=Depends(_ui_user), conn=Depends(get_conn)):
+    from app.claims import agent
+    row = conn.execute("SELECT shipment_id FROM claims WHERE id = %s", (cid,)).fetchone()
+    if row is None:
+        raise HTTPException(404)
+    try:
+        r = agent.draft(conn, cid, user["id"])
+        conn.commit()
+    except agent.ClaimError as e:
+        conn.rollback()
+        return _back(row["shipment_id"], e.message, ok=False)
+    msg = "Claim pack ready. Review the letter, fill in the amount and send it." + (
+        " (The AI letter did not pass the checks, so a plain letter from the facts was used.)"
+        if r["letter_source"] == "template" else "")
+    return _back(row["shipment_id"], msg)
+
+
+@router.post("/ui/claims/{cid}/send")
+def ui_claim_send(cid: str, to_email: str = Form(..., max_length=254),
+                  subject: str = Form(..., max_length=200), body: str = Form(..., max_length=8000),
+                  user=Depends(_ui_user), conn=Depends(get_conn)):
+    from app import api
+    from app.claims import agent
+    row = conn.execute("SELECT shipment_id FROM claims WHERE id = %s", (cid,)).fetchone()
+    if row is None:
+        raise HTTPException(404)
+    try:
+        agent.send(conn, cid, user["id"], to_email, subject, body)
+        conn.commit()
+    except agent.ClaimError as e:
+        conn.rollback()
+        return _back(row["shipment_id"], e.message, ok=False)
+    api.send_meters(conn)
+    return _back(row["shipment_id"], f"Claim sent to {to_email.strip()} with the evidence pack")
 
 
 @router.post("/ui/shipments/{sid}/verify")

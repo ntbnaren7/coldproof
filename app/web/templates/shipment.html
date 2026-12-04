@@ -484,6 +484,54 @@
 
 {#- Proof --------------------------------------------------------------------------------- #}
 <section class="cx-panel" role="tabpanel" id="panel-proof" aria-labelledby="tab-proof" hidden>
+  {% if explanation and (my_side in ('exporter', 'importer') or is_admin) %}{% set ex = explanation.row %}
+  <div class="cx-card cx-explain">
+    <div class="cx-card-head"><div><h2>In plain words</h2>
+      <p>Written from the verified facts only. Code checks that every number, time and date in it appears in the evidence (it cannot check that each is used in the right place); if any does not, the facts are shown exactly as recorded instead. It never changes the invoice.</p></div>
+      {% if ex and ex.numbers_check == 'pass' %}<span class="cx-badge good">Numbers checked</span>{% endif %}</div>
+    {% if ex and ex.numbers_check == 'pass' %}
+    <ul class="cx-list">{% for l in ex.legs_json %}<li><span class="cx-list-k">{{ {'exporter': "Exporter's leg", 'carrier': 'Air leg', 'importer': "Importer's leg"}[l.leg] }}</span><span>{{ l.text }}</span></li>{% endfor %}
+      <li><span class="cx-list-k">Settlement</span><span>{{ ex.summary }}</span></li></ul>
+    {% else %}
+    <ul class="cx-list cx-facts">{% for line in explanation.sheet %}<li><span>{{ line }}</span></li>{% endfor %}</ul>
+    <div class="cx-card-foot cx-actions">
+      {% if ex and ex.failure %}<small class="cx-hint">AI text not shown: {{ ex.failure }}.</small>{% endif %}
+      <form method="post" action="/ui/shipments/{{ s.id }}/explain"><button class="cx-btn" type="submit">{{ 'Try the written explanation again' if ex else 'Explain in plain words' }}</button></form>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% for c in claims if my_side == c.bearer or is_admin %}{% set days = ((c.deadline_at - now_utc).total_seconds() / 86400) %}{% set lapsed = c.status in ('OPEN', 'DRAFTED') and days <= 0 %}
+  <div class="cx-card cx-claim" id="claim-{{ c.id }}">
+    <div class="cx-card-head"><div><h2>Claim against the {{ c.against }}{% if c.awb_number %} <span class="mono cx-muted">AWB {{ c.awb_number }}</span>{% endif %}</h2>
+      <p>The {{ {'exporter': "exporter's leg", 'carrier': 'air leg', 'importer': "importer's leg"}[c.leg] }} went outside the agreed range while in the {{ c.against }}'s care; the {{ c.bearer }} bears it under the terms and can claim it back. Notice deadline {{ c.deadline_at.strftime('%d %b %Y %H:%M') }} UTC{% if c.status in ('OPEN', 'DRAFTED') %} ({{ '%.0f' | format(days if days > 0 else 0) }} days left){% endif %}.</p></div>
+      {% if lapsed %}<span class="cx-badge crit">Deadline passed</span>{% else %}<span class="cx-badge {{ {'OPEN': 'warn', 'DRAFTED': 'info', 'SENT': 'good', 'CLOSED': '', 'EXPIRED': 'crit'}[c.status] }}">{{ {'OPEN': 'To prepare', 'DRAFTED': 'Ready to send', 'SENT': 'Sent', 'CLOSED': 'Closed', 'EXPIRED': 'Expired'}[c.status] }}</span>{% endif %}</div>
+    {% if lapsed %}
+    <div class="cx-card-foot"><small class="cx-hint">The notice deadline has passed, so this claim can no longer be sent from ColdProof.</small></div>
+    {% elif c.status == 'OPEN' %}
+    <div class="cx-card-foot cx-actions"><form method="post" action="/ui/claims/{{ c.id }}/draft"><button class="cx-btn primary" type="submit">Prepare the claim pack</button></form>
+      <small class="cx-hint">Builds a PDF from the signed log, scans and airline records, and drafts a letter. Nothing is sent until you send it.</small></div>
+    {% elif c.status == 'DRAFTED' %}{% set L = c.letter_draft.letter %}
+    <div class="cx-card-foot cx-actions"><a class="cx-btn" href="/claims/{{ c.id }}/pack.pdf" target="_blank" rel="noopener">Open evidence pack (PDF)</a><span class="mono cx-muted">sha256 {{ c.pack_sha256 | short(16) }}</span>
+      <span class="cx-badge">{{ 'Letter drafted by AI, numbers checked' if c.letter_draft.source == 'ai' else 'Plain letter written from the facts' }}</span></div>
+    {% if my_side == c.bearer %}
+    <form method="post" action="/ui/claims/{{ c.id }}/send" class="cx-card-body cx-stack">
+      <label>To: {{ L.to }}<input type="email" name="to_email" required maxlength="254" placeholder="claims desk e-mail address"></label>
+      <label>Subject<input type="text" name="subject" value="{{ L.subject }}" required maxlength="200"></label>
+      <label>Letter<textarea name="body" rows="14" required maxlength="8000">{{ L.body }}</textarea><small>Replace [AMOUNT] with the amount you are claiming. You can edit anything; what you send is recorded.</small></label>
+      <div><button class="cx-btn primary" type="submit">Send claim with evidence pack</button></div>
+    </form>
+    {% endif %}
+    {% elif c.status == 'SENT' %}
+    <div class="cx-card-foot cx-actions"><span>Sent to <b>{{ c.sent_to }}</b> on {{ c.sent_at.strftime('%d %b %Y %H:%M') }} UTC</span><a class="cx-btn" href="/claims/{{ c.id }}/pack.pdf" target="_blank" rel="noopener">Evidence pack (PDF)</a><span class="mono cx-muted">sha256 {{ c.pack_sha256 | short(16) }}</span></div>
+    {% if c.letter_sent %}<details class="cx-card-body cx-sent-letter"><summary>The e-mail as sent{% if c.letter_sent.edited %} (edited from the draft){% endif %}</summary>
+      <p><b>To:</b> {{ c.letter_sent.to_email }}<br><b>Subject:</b> {{ c.letter_sent.subject }}</p>
+      <pre class="cx-letter">{{ c.letter_sent.body }}</pre>
+      <small class="cx-hint">Evidence pack attached as coldproof-claim-{{ c.id }}.pdf (sha256 {{ c.pack_sha256 }}). The database keeps this record unchanged.</small></details>{% endif %}
+    {% endif %}
+  </div>
+  {% endfor %}
   {% set passed = report.checks.values() | select('equalto', 'pass') | list | length %}
   <div class="cx-card">
     <div class="cx-card-head"><div><h2>Evidence check</h2>

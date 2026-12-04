@@ -532,6 +532,108 @@ def issue_after_signoff(shipment_id: str, user=Depends(auth.require_user),
     return _money(go)
 
 
+def _party_or_admin(conn, user: dict, sid: str) -> dict:
+    s = conn.execute("SELECT * FROM shipments WHERE id = %s", (sid,)).fetchone()
+    if s is None or (user["party"] != "admin" and user["org_id"] not in
+                     (s["exporter_id"], s["importer_id"])):
+        raise HTTPException(404, "shipment not found")
+    return s
+
+
+@router.post("/shipments/{shipment_id}/explain")
+def explain(shipment_id: str, user=Depends(auth.require_user), conn=Depends(get_conn)):
+    """Plain-language explanation from the verified facts (numbers-checked; cached)."""
+    from app.ai import explainer
+    _party_or_admin(conn, user, shipment_id)
+    r = explainer.explain(conn, shipment_id, f"user:{user['id']}")
+    conn.commit()
+    return r
+
+
+@router.get("/api/shipments/{shipment_id}/explanation")
+def explanation(shipment_id: str, user=Depends(auth.require_user), conn=Depends(get_conn)):
+    from app.ai import explainer
+    _party_or_admin(conn, user, shipment_id)
+    cur = explainer.latest(conn, shipment_id)
+    if cur is None:
+        raise HTTPException(404, "no settlement facts yet")
+    row = cur["row"]
+    ok = row is not None and row["numbers_check"] == "pass"
+    return {"numbers_check": row["numbers_check"] if row else None,
+            "legs": row["legs_json"] if ok else None, "summary": row["summary"] if ok else None,
+            "facts_sheet": cur["sheet"], "failure": row["failure"] if row else None}
+
+
+def _claim(fn):
+    from app.claims import agent
+    try:
+        return fn()
+    except agent.ClaimError as e:
+        conn_err = JSONResponse({"detail": e.message}, status_code=e.status)
+        return conn_err
+
+
+class ClaimSendIn(BaseModel):
+    to_email: str = Field(min_length=5, max_length=254)
+    subject: str = Field(min_length=5, max_length=200)
+    body: str = Field(min_length=20, max_length=8000)
+
+
+@router.post("/claims/{claim_id}/draft")
+def claim_draft(claim_id: str, user=Depends(auth.require_user), conn=Depends(get_conn)):
+    """Evidence pack (code) + letter (AI, numbers-checked; template fallback) -> DRAFTED."""
+    from app.claims import agent
+
+    def go():
+        try:
+            r = agent.draft(conn, claim_id, user["id"])
+        except agent.ClaimError:
+            conn.rollback()
+            raise
+        conn.commit()
+        return r
+    return _claim(go)
+
+
+@router.post("/claims/{claim_id}/send")
+def claim_send(claim_id: str, body: ClaimSendIn, user=Depends(auth.require_user),
+               conn=Depends(get_conn)):
+    """A person (the party bearing the leg) sends the reviewed letter + pack -> SENT + meter."""
+    from app.claims import agent
+
+    def go():
+        try:
+            r = agent.send(conn, claim_id, user["id"], body.to_email, body.subject, body.body)
+        except agent.ClaimError:
+            conn.rollback()
+            raise
+        conn.commit()
+        send_meters(conn)
+        return r
+    return _claim(go)
+
+
+@router.get("/claims/{claim_id}/pack.pdf")
+def claim_pack(claim_id: str, user=Depends(auth.require_user), conn=Depends(get_conn)):
+    from fastapi.responses import Response
+    from app.claims import agent
+
+    def go():
+        pdf, sha = agent.pack(conn, claim_id, user["id"])
+        return Response(pdf, media_type="application/pdf", headers={
+            "Content-Disposition": f'inline; filename="coldproof-claim-{claim_id}.pdf"',
+            "X-Content-SHA256": sha, "Cache-Control": "private, no-store"})
+    return _claim(go)
+
+
+@router.post("/admin/claims/expire-due")
+def claims_expire_due(user=Depends(auth.require_party("admin")), conn=Depends(get_conn)):
+    from app.claims import agent
+    r = agent.expire_due(conn, f"user:{user['id']}")
+    conn.commit()
+    return {"expired": r}
+
+
 @router.post("/admin/meters/send")
 def meters_send(user=Depends(auth.require_party("admin")), conn=Depends(get_conn)):
     return {"results": send_meters(conn)}
