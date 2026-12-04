@@ -217,7 +217,8 @@ def draft(conn, sid: str, user_id: str) -> dict:
     if not docs:
         raise DraftError(409, "upload at least one document first")
     res = gateway.call(conn, purpose="terms_draft", prompt_version=PROMPT_VERSION,
-                       system=SYSTEM, user=user_message(docs), schema=SCHEMA, shipment_id=sid)
+                       system=SYSTEM, user=user_message(docs), schema=SCHEMA, shipment_id=sid,
+                       effort="high")       # Sonnet 5.5's default; exact quotes matter here
     doc_ids = [d["id"] for d in docs]
     pid = new_id("tpr")
     with conn.transaction():

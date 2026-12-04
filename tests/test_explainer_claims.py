@@ -78,6 +78,8 @@ def test_explanation_passes_and_is_shown(client, conn, fake, lg, model):
     assert r["status"] == "pass"
     req = m.requests[0]["messages"][0]["content"]
     assert req.startswith("<facts>") and "6.3 °C" in req and "$640.00" in req
+    assert m.requests[0]["model"] == "claude-haiku-5-5"               # small job, small model
+    assert m.requests[0]["output_config"]["effort"] == "low"
     html = client.get("/shipments/shp_demo").text
     assert "Numbers checked" in html and "peaking at 6.3 °C" in html
     assert client.post("/shipments/shp_demo/explain").json()["cached"] is True
@@ -152,10 +154,16 @@ def case_b(client, conn, fake, lg):
 
 def test_claim_pack_and_ai_letter(client, conn, fake, lg, model):
     cid = case_b(client, conn, fake, lg)
-    model(good_letter(conn))
+    m = model(good_letter(conn))
     as_user(client, "usr_importer")
     r = client.post(f"/claims/{cid}/draft").json()
     assert r["status"] == "DRAFTED" and r["letter_source"] == "ai"
+    assert m.requests[0]["model"] == "claude-haiku-5-5"
+    from app.ai import usage
+    s = usage.summary(conn)                       # what the AI cost, from the logged tokens
+    j = s["by_job"][("claim_letter", "claude-haiku-5-5")]
+    assert j["calls"] == 1 and j["usd"] == pytest.approx((1200 * 0.10 + 800 * 0.50) / 1e6)
+    assert s["by_shipment"]["shp_demo"] == pytest.approx(j["usd"])
     pdf = client.get(f"/claims/{cid}/pack.pdf")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
     import hashlib

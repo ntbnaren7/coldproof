@@ -98,7 +98,9 @@ def _ai(conn) -> Result:
         return ("WARN", "no ANTHROPIC_API_KEY: the terms drafter shows 'unavailable, fill by "
                 "hand', the explanation shows the facts sheet and claims use the plain letter. "
                 "Demo step 1 (AI draft ignoring the injected instruction) needs a key")
-    return ("PASS", "ANTHROPIC_API_KEY present (shape only; not called)")
+    from app.ai import gateway
+    return ("PASS", "ANTHROPIC_API_KEY present (shape only; not called); models: " +
+            ", ".join(f"{p} {gateway.model(p)}" for p in gateway.MODELS))
 
 
 def _users(conn) -> Result:

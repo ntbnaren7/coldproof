@@ -3,8 +3,8 @@
 call(...) sends a system prompt + untrusted data, asks for JSON matching `schema` (structured
 outputs), checks the result against the same schema in code, retries once on a schema failure,
 and logs every attempt to `ai_calls` (model, prompt version, input hash, output, validity,
-latency). The model has no tools. If the model is unavailable, refuses, times out or keeps
-returning invalid output, the caller gets `ok=False` and degrades (manual form).
+latency, billed tokens). The model has no tools. If the model is unavailable, refuses, times out
+or keeps returning invalid output, the caller gets `ok=False` and degrades (manual form).
 
 Current models take no sampling parameters (temperature is rejected), so "temperature 0" is
 replaced by: a strict output schema, a pinned prompt version, and a deterministic validator that
@@ -23,13 +23,41 @@ from app import config  # noqa: F401  (loads .env: the API key is read from the 
 from app.canonical import canonical_hash
 from app.ids import new_id
 
-DEFAULT_MODEL = "claude-opus-5-5"
+# Which model does which job. The terms drafter reads messy commercial documents, must quote
+# them word for word and must not follow planted instructions: Sonnet. The explainer and the
+# claim letter write short text from a facts sheet we supply, every number is checked in code
+# and both fall back to plain text: Haiku. One job can be switched for an eval comparison with
+# AI_MODEL_<PURPOSE>, e.g. AI_MODEL_TERMS_DRAFT=claude-opus-5-5.
+MODELS = {
+    "terms_draft": "claude-sonnet-5-5",
+    "explain": "claude-haiku-5-5",
+    "claim_letter": "claude-haiku-5-5",
+}
 TIMEOUT_S = 60.0          # 11.1 said 30 s; adaptive thinking on long documents needs more
 MAX_TOKENS = 16000
 
+# USD per million tokens (input, output), list prices for prompts up to 100k tokens
+# (platform.claude.com/docs/en/about-claude/pricing, checked 2026-12-04). Used only to estimate
+# what the AI costs per shipment; Stripe and the settlement never read it.
+PRICES = {
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-opus-5-5": (4.0, 20.0),
+}
+PRICED_UP_TO_TOKENS = 100_000
 
-def model() -> str:
-    return os.environ.get("AI_MODEL") or DEFAULT_MODEL
+
+def model(purpose: str) -> str:
+    return os.environ.get(f"AI_MODEL_{purpose.upper()}") or MODELS[purpose]
+
+
+def cost_usd(mdl: str | None, input_tokens: int | None, output_tokens: int | None) -> float | None:
+    """Estimated list-price cost of one call, or None when it cannot be priced here."""
+    price = PRICES.get(mdl or "")
+    if price is None or input_tokens is None or output_tokens is None \
+            or input_tokens > PRICED_UP_TO_TOKENS:
+        return None
+    return (input_tokens * price[0] + output_tokens * price[1]) / 1_000_000
 
 
 def _client():
@@ -89,17 +117,17 @@ def schema_errors(value: Any, schema: dict, path: str = "$") -> list[str]:
 # --- the call -----------------------------------------------------------------------------------
 
 def _log(conn, *, purpose, prompt_version, input_hash, mdl, output, valid, latency_ms,
-         shipment_id, attempt, stop_reason, error) -> str:
+         shipment_id, attempt, stop_reason, error, input_tokens=None, output_tokens=None) -> str:
     cid = new_id("aic")
     if conn is None:                        # offline evaluation run: nothing to log into
         return cid
     conn.execute(
         "INSERT INTO ai_calls (id, purpose, model, prompt_version, input_hash, output_json,"
-        " schema_valid, latency_ms, shipment_id, attempt, stop_reason, error)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        " schema_valid, latency_ms, shipment_id, attempt, stop_reason, error, input_tokens,"
+        " output_tokens) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (cid, purpose, mdl, prompt_version, input_hash,
          Jsonb(output) if output is not None else None, valid, latency_ms, shipment_id,
-         attempt, stop_reason, (error or None) and error[:300]))
+         attempt, stop_reason, (error or None) and error[:300], input_tokens, output_tokens))
     return cid
 
 
@@ -111,15 +139,19 @@ def call(conn, *, purpose: str, prompt_version: str, system: str, user: str, sch
     res = Result(ok=False)
     for attempt in (1, 2):                      # one retry on schema failure / transient error
         t0 = time.monotonic()
-        out, valid, stop, err, mdl = None, False, None, None, model()
+        out, valid, stop, err, mdl = None, False, None, None, model(purpose)
+        tin = tout = None
         try:
             msg = _client().beta.messages.create(
-                model=model(), max_tokens=MAX_TOKENS, system=system,
+                model=mdl, max_tokens=MAX_TOKENS, system=system,
                 messages=[{"role": "user", "content": user}],
                 output_config={"effort": effort,
                                "format": {"type": "json_schema", "schema": schema}},
                 betas=["server-side-fallback-2026-07-01"], fallbacks="default")
-            stop, mdl = msg.stop_reason, getattr(msg, "model", None) or mdl
+            stop, mdl = msg.stop_reason, getattr(msg, "model", None) or mdl   # after a fallback
+            usage = getattr(msg, "usage", None)                 # billed tokens, thinking included
+            tin = getattr(usage, "input_tokens", None)
+            tout = getattr(usage, "output_tokens", None)
             if stop == "refusal":
                 err = "the model declined this request"
             elif stop == "max_tokens":
@@ -147,7 +179,8 @@ def call(conn, *, purpose: str, prompt_version: str, system: str, user: str, sch
         cid = _log(conn, purpose=purpose, prompt_version=prompt_version, input_hash=input_hash,
                    mdl=mdl, output=out, valid=valid,
                    latency_ms=int((time.monotonic() - t0) * 1000), shipment_id=shipment_id,
-                   attempt=attempt, stop_reason=stop, error=err)
+                   attempt=attempt, stop_reason=stop, error=err, input_tokens=tin,
+                   output_tokens=tout)
         res.call_ids.append(cid)
         res.model = mdl
         if valid:
