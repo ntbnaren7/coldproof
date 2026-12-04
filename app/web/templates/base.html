@@ -30,6 +30,7 @@
       <a href="/audit" {% if active == 'audit' %}aria-current="page"{% endif %}>{{ icon('chain') }}<span>Audit ledger</span></a>
       <a href="/scan" {% if active == 'scan' %}aria-current="page"{% endif %}>{{ icon('camera') }}<span>Scan</span></a>
       <a href="/outbox" {% if active == 'outbox' %}aria-current="page"{% endif %}>{{ icon('mail') }}<span>Mailbox</span></a>
+      {% if me and me.party in ('exporter', 'admin') %}<a href="/billing" {% if active == 'billing' %}aria-current="page"{% endif %}>{{ icon('shield') }}<span>Billing</span></a>{% endif %}
       {% if me %}<form method="post" action="/logout" class="nav-form"><button type="submit" class="nav-user" title="Sign out">{{ icon('user') }}<span>{{ me.party.title() }} · sign out</span></button></form>
       {% else %}<a href="/login" {% if active == 'login' %}aria-current="page"{% endif %}>{{ icon('user') }}<span>Sign in</span></a>{% endif %}
     </nav>

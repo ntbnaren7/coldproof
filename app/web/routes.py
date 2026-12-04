@@ -68,6 +68,8 @@ TEMPLATES.env.filters["pct"] = lambda bp: f"{bp // 100}%" if bp % 100 == 0 else 
 TEMPLATES.env.filters["degmin"] = lambda mdm: f"{(mdm or 0) // 1000:,}.{(mdm or 0) % 1000 // 100}"
 TEMPLATES.env.filters["celsius"] = lambda mc: "—" if mc is None else \
     f"{'-' if mc < 0 else ''}{abs(mc) // 1000}.{abs(mc) % 1000 // 100} °C"
+TEMPLATES.env.filters["timestamp_date"] = lambda ts: datetime.fromtimestamp(ts, UTC).strftime(
+    "%d %b %Y")
 TEMPLATES.env.filters["short"] = lambda h, n=10: (h or "")[:n]
 from app.rules import terms as _terms_mod  # noqa: E402
 TEMPLATES.env.globals["terms_summary"] = _terms_mod.summary
@@ -88,7 +90,8 @@ def _lanes(conn) -> list[dict]:
     return conn.execute(
         "SELECT l.*, o.city AS origin_city, d.city AS dest_city, r.min_block_s, r.typical_block_s,"
         " r.max_block_s, r.verified AS route_verified, r.source AS route_source,"
-        " r.operators_json, (SELECT count(*) FROM shipments s WHERE s.lane_id = l.id) AS shipments"
+        " r.operators_json, (SELECT count(*) FROM shipments s WHERE s.lane_id = l.id"
+        "  AND s.archived_at IS NULL) AS shipments"
         " FROM lanes l JOIN airports o ON o.iata = l.origin_iata"
         " JOIN airports d ON d.iata = l.dest_iata"
         " LEFT JOIN routes r ON r.origin_iata = l.origin_iata AND r.dest_iata = l.dest_iata"
@@ -97,7 +100,7 @@ def _lanes(conn) -> list[dict]:
 
 def _shipments(conn, origin: str | None, dest: str | None, lane: str | None,
                state: str | None) -> list[dict]:
-    where, args = [], []
+    where, args = ["s.archived_at IS NULL"], []
     if origin:
         where.append("l.origin_country = %s"); args.append(origin)
     if dest:
@@ -268,7 +271,8 @@ def places_page(request: Request, conn=Depends(get_conn)):
                           " LEFT JOIN airports a ON a.iata = p.airport_iata"
                           " ORDER BY p.verified_at IS NULL, p.kind, p.id").fetchall()
     shipments = conn.execute("SELECT id, origin_iata, dest_iata, awb_number FROM shipments"
-                             " WHERE lane_id IS NOT NULL ORDER BY created_at").fetchall()
+                             " WHERE lane_id IS NOT NULL AND archived_at IS NULL"
+                             " ORDER BY created_at").fetchall()
     return render(request, "places.html", active="places", places=places, shipments=shipments)
 
 
@@ -376,6 +380,30 @@ def _invoice_view(conn, s, refs) -> dict | None:
                                     " ORDER BY created_at", (s["id"],)).fetchall(),
             "meters": conn.execute("SELECT * FROM meter_events WHERE shipment_id = %s",
                                    (s["id"],)).fetchall()}
+
+
+@router.get("/billing", response_class=HTMLResponse)
+def billing(request: Request, conn=Depends(get_conn)):
+    """The exporter's ColdProof bill (our usage billing, sandbox B). Exporter: their own;
+    admin: the demo exporter's. Everyone else is sent to sign in."""
+    from app import auth
+    from app.billing import platform
+    from app.billing.stripe_client import platform_client
+    me = auth.current_user(request)
+    if me is None or me["party"] not in ("exporter", "admin"):
+        return RedirectResponse("/login?next=/billing", status_code=303)
+    exp = conn.execute("SELECT * FROM exporters WHERE id = %s", (me["org_id"],)).fetchone() \
+        if me["party"] == "exporter" else \
+        conn.execute("SELECT * FROM exporters ORDER BY id LIMIT 1").fetchone()
+    if exp is None:
+        raise HTTPException(404, "no exporter account")
+    exp_id = exp["id"]
+    try:
+        client = platform_client()
+    except Exception:
+        client = None
+    return render(request, "billing.html", active="billing", exp=exp,
+                  b=platform.bill(conn, client, exp_id))
 
 
 def _ui_user(request: Request) -> dict:

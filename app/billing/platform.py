@@ -116,6 +116,75 @@ def setup(conn: psycopg.Connection, client: Any) -> dict[str, Any]:
     return {"prices": prices, "exporters": done}
 
 
+def bill(conn: psycopg.Connection, client: Any, exporter_id: str) -> dict[str, Any]:
+    """The exporter's running ColdProof bill for this period.
+
+    Stripe's own preview of the next subscription invoice is the source of truth for money;
+    our meter_events rows are shown next to it, so anyone can reconcile "what ColdProof
+    recorded as billable" with "what Stripe will charge". Stripe being unreachable never
+    hides the recorded events."""
+    events = conn.execute(
+        "SELECT m.*, s.archived_at FROM meter_events m JOIN shipments s ON s.id = m.shipment_id"
+        " WHERE m.exporter_id = %s ORDER BY m.created_at DESC LIMIT 200",
+        (exporter_id,)).fetchall()
+    counts = {k: sum(e["meter"] == k for e in events) for k in METERS}
+    out: dict[str, Any] = {"events": events, "counts": counts, "stripe": None, "error": None,
+                           "unsent": sum(e["sent_at"] is None for e in events),
+                           "units": {k: v[1] for k, v in METERS.items()},
+                           "names": {k: v[0] for k, v in METERS.items()}}
+    ex = conn.execute("SELECT platform_customer_id FROM exporters WHERE id = %s",
+                      (exporter_id,)).fetchone()
+    if client is None:
+        out["error"] = "Stripe is not configured for ColdProof's own billing"
+        return out
+    if not ex or not ex["platform_customer_id"]:
+        out["error"] = "not yet set up as a ColdProof customer in Stripe"
+        return out
+    try:
+        subs = [x for x in client.v1.subscriptions.list(params={
+            "customer": ex["platform_customer_id"], "limit": 10}).data
+            if x.status in ("active", "trialing")]
+        if not subs:
+            out["error"] = "no active ColdProof subscription"
+            return out
+        p = client.v1.invoices.create_preview(params={
+            "customer": ex["platform_customer_id"], "subscription": subs[0].id})
+        by_price = {pr.id: _md(pr).get("meter_event") for pr in client.v1.prices.list(
+            params={"limit": 100}).data if _md(pr).get("coldproof_role") == "platform"}
+        stripe_counts: dict[str, int] = {}
+        lines = []
+        for li in p.lines.data:
+            meter = by_price.get(_line_price(li)) or next(
+                (k for k, (name, _) in METERS.items()
+                 if name.lower() in (li.description or "").lower()), None)
+            if meter:
+                stripe_counts[meter] = stripe_counts.get(meter, 0) + (li.quantity or 0)
+            lines.append({"description": li.description, "quantity": li.quantity or 0,
+                          "amount": li.amount, "meter": meter})
+        # Compare like with like: Stripe's preview covers this period and events it received.
+        period = {k: 0 for k in METERS}
+        for r in conn.execute(
+                "SELECT meter, count(*) AS n FROM meter_events WHERE exporter_id = %s AND"
+                " sent_at IS NOT NULL AND created_at >= to_timestamp(%s) GROUP BY meter",
+                (exporter_id, p.period_start)):
+            period[r["meter"]] = r["n"]
+        out["stripe"] = {"total": p.total, "currency": p.currency, "lines": lines,
+                         "period_start": p.period_start, "period_end": p.period_end,
+                         "counts": stripe_counts, "ours": period}
+    except Exception as e:                 # Stripe down or misconfigured: show what we recorded
+        out["error"] = f"Stripe preview unavailable ({type(e).__name__})"
+    return out
+
+
+def _line_price(li) -> str | None:
+    """The price id on an invoice line, across API shapes (pricing.price_details or price)."""
+    pd = getattr(getattr(li, "pricing", None), "price_details", None)
+    if pd is not None and getattr(pd, "price", None):
+        return pd.price
+    pr = getattr(li, "price", None)
+    return getattr(pr, "id", None) if pr is not None else None
+
+
 def usage(conn: psycopg.Connection, exporter_id: str) -> list[dict]:
     return conn.execute("SELECT * FROM meter_events WHERE exporter_id = %s ORDER BY created_at"
                         " DESC LIMIT 50", (exporter_id,)).fetchall()

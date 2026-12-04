@@ -54,7 +54,7 @@
   <div class="cx-hero-side">
     <span class="cx-badge {{ tone }}">{{ s.state.replace('_', ' ').title() }}</span>
     {% if s.is_demo %}<span class="cx-tag">{{ icon('shield', 12) }}Demo shipment</span>{% endif %}
-    {% if replayed %}<span class="cx-tag warn">{{ icon('clock', 12) }}Demo replay</span>{% endif %}
+    {% if replayed %}<span class="cx-tag warn">{{ icon('clock', 12) }}Demo replay</span>{% endif %}{% if s.archived_at %}<span class="cx-tag">{{ icon('box', 12) }}Archived demo run ({{ s.archived_at.strftime('%d %b') }})</span>{% endif %}
   </div>
 </header>
 

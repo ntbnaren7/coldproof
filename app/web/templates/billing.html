@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Billing · ColdProof{% endblock %}
+{% block content %}
+{% set st = b.stripe %}
+<div class="page-head"><div><h1>Your ColdProof bill</h1>
+  <p>{{ exp.name }} pays ColdProof per outcome: {{ b.units.shipments_settled | money('usd') }} per settled shipment and {{ b.units.claim_packs_sent | money('usd') }} per claim pack sent. Billed monthly through Stripe.</p></div></div>
+
+<div class="grid g-4">
+  <div class="card stat"><div class="label">This period</div>
+    <div class="value num">{% if st %}{{ st.total | money(st.currency) }}{% else %}—{% endif %}</div>
+    <div class="sub">{% if st %}Stripe's preview of the next invoice{% if st.period_end %}, closes {{ st.period_end | int | timestamp_date }}{% endif %}{% else %}{{ b.error }}{% endif %}</div></div>
+  <div class="card stat"><div class="label">Shipments settled</div><div class="value num">{{ b.counts.shipments_settled }}</div><div class="sub">recorded by ColdProof, all time</div></div>
+  <div class="card stat"><div class="label">Claim packs sent</div><div class="value num">{{ b.counts.claim_packs_sent }}</div><div class="sub">recorded by ColdProof, all time</div></div>
+  <div class="card stat"><div class="label">Waiting to reach Stripe</div><div class="value num">{{ b.unsent }}</div><div class="sub">{{ 'all delivered' if not b.unsent else 'retried automatically' }}</div></div>
+</div>
+
+<div class="card section">
+  <div class="card-head"><div><h2>Invoice lines</h2><p>From Stripe, not computed here. Each line should match what ColdProof recorded below.</p></div></div>
+  {% if st %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Line</th><th class="r">Quantity</th><th>Matches our record</th><th class="r">Amount</th></tr></thead>
+    <tbody>{% for l in st.lines %}
+      <tr><td>{{ l.description }}</td><td class="r num">{{ l.quantity }}</td>
+        <td>{% if l.meter %}{% if st.counts[l.meter] == st.ours[l.meter] %}<span class="chip good">Yes, {{ st.ours[l.meter] }}</span>{% else %}<span class="chip warn">ColdProof recorded {{ st.ours[l.meter] }} this period</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="r num">{{ l.amount | money(st.currency) }}</td></tr>
+    {% endfor %}
+      <tr><td><b>Total</b></td><td></td><td></td><td class="r num"><b>{{ st.total | money(st.currency) }}</b></td></tr>
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty"><strong>Stripe preview not available</strong>{{ b.error }}. The billable events ColdProof recorded are listed below.</div>{% endif %}
+</div>
+
+<div class="card section">
+  <div class="card-head"><div><h2>Billable events</h2><p>Written in the same database transaction as the settlement or claim it bills, and sent to Stripe once (Stripe de-duplicates by identifier).</p></div></div>
+  {% if b.events %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Recorded (UTC)</th><th>Event</th><th>Shipment</th><th>Sent to Stripe</th></tr></thead>
+    <tbody>{% for e in b.events %}
+      <tr><td class="num nowrap">{{ e.created_at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ b.names[e.meter] }}</td>
+        <td><a class="mono" href="/shipments/{{ e.shipment_id }}">{{ e.shipment_id }}</a>{% if e.archived_at %} <span class="chip">archived demo</span>{% endif %}</td>
+        <td>{% if e.sent_at %}<span class="chip good">{{ e.sent_at.strftime('%d %b %H:%M') }}</span>{% elif e.last_error %}<span class="chip warn" title="{{ e.last_error }}">Retrying</span>{% else %}<span class="chip">Pending</span>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="empty"><strong>Nothing billable yet</strong>A line appears when a shipment settles or a claim pack is sent.</div>{% endif %}
+</div>
+{% endblock %}

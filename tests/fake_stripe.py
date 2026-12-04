@@ -46,6 +46,11 @@ class Quotes(_Res):
     def retrieve(self, qid, params=None, options=None):
         return self.fake.objects[qid]
 
+    def list(self, params=None, options=None):
+        from types import SimpleNamespace
+        return SimpleNamespace(data=[o for o in self.fake.objects.values()
+                                     if getattr(o, "id", "").startswith("qt_")])
+
     def finalize_quote(self, qid, params=None, options=None):
         self.fake._log("quotes.finalize", qid, options)
         q = self.fake.objects[qid]
