@@ -145,8 +145,11 @@ def export_details(conn, s: dict) -> ExportDetails:
 
 # --- 1. terms -------------------------------------------------------------------------------
 
-def freeze_terms(conn, sid: str, body: dict, actor_user: str) -> dict:
-    """Typed terms (manual form) -> validated, canonicalised, hashed, approved (rule 7)."""
+def freeze_terms(conn, sid: str, body: dict, actor_user: str, *,
+                 proposal_id: str | None = None, provenance: dict | None = None) -> dict:
+    """Typed terms (manual form) -> validated, canonicalised, hashed, approved (rule 7).
+    `proposal_id`: the AI proposal the exporter started from (recorded, never trusted: the
+    body is the exporter's confirmed form, validated here like any other)."""
     problems = terms_mod.validate(body)
     if problems:
         raise MoneyPathError(422, "; ".join(problems))
@@ -158,18 +161,27 @@ def freeze_terms(conn, sid: str, body: dict, actor_user: str) -> dict:
         if body["goods_value_minor"] != s["goods_value_minor"] or body["currency"] != s["currency"]:
             raise MoneyPathError(422, "terms goods value / currency differ from the shipment")
         export_details(conn, s)                 # refuse now if the buyer cannot be charged
+        if proposal_id is not None and not conn.execute(
+                "SELECT 1 FROM term_proposals WHERE id = %s AND shipment_id = %s"
+                " AND status = 'proposed'", (proposal_id, sid)).fetchone():
+            raise MoneyPathError(422, "that proposal does not belong to this shipment")
         h = canonical_hash(body)
         version = conn.execute("SELECT COALESCE(max(version), 0) + 1 AS v FROM terms"
                                " WHERE shipment_id = %s", (sid,)).fetchone()["v"]
         tid = new_id("trm")
         conn.execute(
             "INSERT INTO terms (id, shipment_id, version, body_json, body_canonical,"
-            " canonical_hash, approved_by, approved_at) VALUES (%s, %s, %s, %s, %s, %s, %s, now())",
-            (tid, sid, version, Jsonb(body), canonical(body).decode(), h, actor_user))
+            " canonical_hash, approved_by, approved_at, proposal_id)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, now(), %s)",
+            (tid, sid, version, Jsonb(body), canonical(body).decode(), h, actor_user,
+             proposal_id))
         conn.execute("UPDATE shipments SET terms_id = %s, deposit_pct_bp = %s WHERE id = %s",
                      (tid, body["deposit_pct_bp"], sid))
         audit.append(conn, f"user:{actor_user}", "terms.frozen",
-                     {"terms_id": tid, "version": version, "canonical_hash": h}, shipment_id=sid)
+                     {"terms_id": tid, "version": version, "canonical_hash": h,
+                      "proposal_id": proposal_id, **({"provenance": provenance}
+                                                     if provenance else {})},
+                     shipment_id=sid)
         fire(conn, sid, "propose_terms", f"user:{actor_user}", {"terms_id": tid})
         fire(conn, sid, "approve_terms", f"user:{actor_user}", {"terms_id": tid})
     return {"terms_id": tid, "canonical_hash": h, "version": version}

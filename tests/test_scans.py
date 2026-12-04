@@ -349,6 +349,7 @@ def test_login_logout_and_tampered_session(conn):
     assert "httponly" in r.headers["set-cookie"].lower()
     assert "Signed in as" in c.get("/scan").text
     uid, exp, sig = c.cookies.get(auth.COOKIE).rsplit(".", 2)
+    c.cookies.clear()                      # replace, not add: send only the forged cookie
     c.cookies.set(auth.COOKIE, f"usr_admin.{exp}.{sig}")                # forged user id
     assert c.get("/scan", follow_redirects=False).status_code == 303
     assert auth.read_session(auth.make_session("usr_x", now=1), now=10**10) is None   # expired

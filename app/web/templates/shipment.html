@@ -161,17 +161,61 @@
 {#- Agreement ---------------------------------------------------------------------------- #}
 <section class="cx-panel" role="tabpanel" id="panel-agreement" aria-labelledby="tab-agreement">
   {% if s.state == 'DRAFT' and my_side == 'exporter' and s.payments_enabled %}
+  {% set dr = drafting %}{% set prop = dr.proposal if dr else none %}
+  {% set pv = dr.prefill if dr and dr.prefill else {} %}{% set ai_on = prop and prop.status == 'proposed' %}
+  {% set vf = prop.validator_result_json.fields if ai_on else {} %}
   <div class="cx-card">
-    <div class="cx-card-head"><h2>Set the agreement</h2><p>These terms decide any price adjustment. Once frozen, they are fingerprinted; the importer accepts exactly this version.</p></div>
+    <div class="cx-card-head"><div><h2>Draft the terms from your documents</h2>
+      <p>Upload the purchase order, product specification or the buyer's e-mail. The AI proposes terms and must quote the exact text behind every value; anything it cannot quote is left for you. You confirm every value before anything is frozen.</p></div>
+      <span class="cx-badge">Optional</span></div>
+    {% if dr and dr.docs %}<ul class="cx-list">{% for d in dr.docs %}<li><span class="cx-list-k">{{ d.filename }}<small>{{ (d.size_bytes or 0) // 1024 }} KB · {{ d.extracted_text | length }} characters</small></span><span class="mono cx-muted">sha256 {{ d.sha256 | short(16) }}</span></li>{% endfor %}</ul>{% endif %}
+    <div class="cx-card-foot cx-actions">
+      {% if not dr or dr.docs | length < dr.max_docs %}
+      <form method="post" action="/ui/shipments/{{ s.id }}/documents" enctype="multipart/form-data" class="cx-inline">
+        <input type="file" name="files" multiple required accept=".txt,.md,.eml,.pdf">
+        <button class="cx-btn" type="submit">Upload</button>
+      </form>{% endif %}
+      {% if dr and dr.docs %}<form method="post" action="/ui/shipments/{{ s.id }}/draft"><button class="cx-btn primary" type="submit">{{ 'Draft again' if prop else 'Draft terms with AI' }}</button></form>{% endif %}
+      <small class="cx-hint">Text inside the documents is treated as data, not instructions. You check every value before anything is frozen.</small>
+    </div>
+  </div>
+
+  {% if prop and prop.status == 'failed' %}
+  <div class="cx-card"><div class="cx-empty">{{ icon('alert', 20) }}<p>The AI draft was unavailable ({{ prop.validator_result_json.problems[0] }}). Fill the form below by hand; nothing else changes.</p></div></div>
+  {% elif ai_on %}{% set vr = prop.validator_result_json %}
+  <div class="cx-card cx-proposal">
+    <div class="cx-card-head"><div><h2>What the AI proposes</h2>
+      <p>Each value is checked by code: the quote must appear word for word in the named document, contain the number used, and stay inside ColdProof's bounds. Model {{ prop.model }}, prompt {{ prop.prompt_version }}.</p></div></div>
+    <ul class="cx-list">
+      {% for key, label in [('product','Product'),('range_c','Temperature range'),('tolerance_min','Tolerance'),('incoterm','Delivery terms'),('goods_value','Goods value (check only)'),('deposit_pct','Deposit'),('cap_pct','Adjustment cap'),('tiers','Adjustment tiers')] %}{% set f = vf[key] %}
+      <li class="cx-pf {{ f.status }}"><span class="cx-list-k">{{ label }}<small>{{ {'cited': 'Backed by a quote', 'default': 'Default, please confirm', 'question': 'Needs your input', 'rejected': 'Rejected by the checks'}[f.status] }}</small></span>
+        <span>{% if f.status in ('cited', 'default') %}<b>{% if key == 'range_c' %}{{ f.value[0] }} to {{ f.value[1] }} °C{% elif key == 'incoterm' %}{{ f.value[0] }}, {{ f.value[1] }}{% elif key == 'goods_value' %}{{ f.value[0] }} {{ f.value[1] }}{% elif key == 'tiers' %}{% for t in f.value %}{{ t.from_degree_minutes }}+ → {{ t.pct }}%{% if not loop.last %} · {% endif %}{% endfor %}{% elif key in ('deposit_pct', 'cap_pct') %}{{ f.value }}%{% elif key == 'tolerance_min' %}{{ f.value }} minutes{% else %}{{ f.value }}{% endif %}</b>{% endif %}
+          {% if f.cite %}<q class="cx-quote">{{ f.cite.quote }}</q><small class="cx-muted"> {{ f.cite.doc }}</small>{% endif %}
+          {% if f.reason %}<small class="cx-pf-why">{{ f.reason }}</small>{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+    {% if vr.questions %}<div class="cx-card-foot"><b>Questions for you</b><ul class="cx-qs">{% for q in vr.questions %}<li>{{ q }}</li>{% endfor %}</ul></div>{% endif %}
+    {% if vr.injections or vr.ignored_by_model %}<div class="cx-card-foot cx-inject">{{ icon('shield', 14) }} <b>Instructions to an AI were found in the documents and ignored.</b> Check the values below with extra care.{% for p in vr.injections %}<q class="cx-quote">{{ p.passage }}</q><small class="cx-muted"> {{ p.doc }}</small>{% endfor %}{% for p in vr.ignored_by_model if not vr.injections %}<q class="cx-quote">{{ p.quote }}</q><small class="cx-muted"> {{ p.doc }}</small>{% endfor %} <small>Logged in the audit ledger.</small></div>{% endif %}
+  </div>
+  {% endif %}
+
+  <div class="cx-card">
+    <div class="cx-card-head"><h2>Set the agreement</h2><p>These terms decide any price adjustment. Once frozen, they are fingerprinted; the importer accepts exactly this version.{% if ai_on %} Values from the AI draft are filled in; empty fields need your input.{% endif %}</p></div>
     <form method="post" action="/ui/shipments/{{ s.id }}/terms" class="cx-form-grid">
-      <label>Incoterm<select name="incoterm">{% for c in ['FCA','CPT','CIP','DAP','DPU','DDP'] %}<option {% if c == 'FCA' %}selected{% endif %}>{{ c }}</option>{% endfor %}</select><small>Decides who carries the risk on each leg.</small></label>
-      <label>Named place<input type="text" name="place" value="COK airport" required maxlength="120"></label>
-      <label>Deposit (%)<input type="number" name="deposit_pct" value="30" min="0" max="100" required></label>
-      <label>Lowest temperature (°C)<input type="text" name="range_min" value="0" inputmode="decimal" required></label>
-      <label>Highest temperature (°C)<input type="text" name="range_max" value="4" inputmode="decimal" required></label>
-      <label>Tolerance (minutes)<input type="number" name="tolerance_min" value="15" min="0" max="1440" required><small>Short excursions under this are ignored.</small></label>
+      {% if ai_on %}<input type="hidden" name="proposal_id" value="{{ prop.id }}">{% endif %}
+      {% set inc = pv.incoterm if ai_on else 'FCA' %}
+      <label>Incoterm<select name="incoterm" required>{% if ai_on and not pv.incoterm %}<option value="" selected disabled>Choose</option>{% endif %}{% for c in ['FCA','CPT','CIP','DAP','DPU','DDP'] %}<option {% if c == inc %}selected{% endif %}>{{ c }}</option>{% endfor %}</select><small>Decides who carries the risk on each leg.</small></label>
+      <label>Named place<input type="text" name="place" value="{{ pv.place if ai_on and 'place' in pv else ('' if ai_on else 'COK airport') }}" required maxlength="120"></label>
+      <label>Deposit (%)<input type="number" name="deposit_pct" value="{{ (pv.deposit_pct | int) if ai_on and 'deposit_pct' in pv else ('' if ai_on else 30) }}" min="0" max="100" required></label>
+      <label>Lowest temperature (°C)<input type="text" name="range_min" value="{{ pv.range_min if ai_on and 'range_min' in pv else ('' if ai_on else 0) }}" inputmode="decimal" required></label>
+      <label>Highest temperature (°C)<input type="text" name="range_max" value="{{ pv.range_max if ai_on and 'range_max' in pv else ('' if ai_on else 4) }}" inputmode="decimal" required></label>
+      <label>Tolerance (minutes)<input type="number" name="tolerance_min" value="{{ (pv.tolerance_min | int) if ai_on and 'tolerance_min' in pv else ('' if ai_on else 15) }}" min="0" max="1440" required><small>Short excursions under this are ignored.</small></label>
       <label class="cx-check"><input type="checkbox" name="guarantee" value="true"> The exporter guarantees the temperature for the whole trip</label>
-      <div class="cx-note">Adjustment tiers by degree-minutes outside the range: under 60 → 0%, 60 → 3%, 180 → 8%, 480 → 15%, 1,200 or more → 30% (cap).</div>
+      {% if dr and dr.schedule %}
+      <label style="grid-column: 1 / -1">Price adjustment schedule<select name="schedule">
+        <option value="draft" selected>From your documents: {% for t in dr.schedule.tiers %}{{ (t.from_mdm / 1000) | round(1) | replace('.0', '') }} degree-minutes → {{ t.pct_bp | pct }}{% if not loop.last %}, {% endif %}{% endfor %}; cap {{ dr.schedule.cap_bp | pct }}</option>
+        <option value="default">ColdProof default: 60 → 3%, 180 → 8%, 480 → 15%, 1,200 → 30% (cap)</option></select></label>
+      {% else %}<div class="cx-note">Adjustment tiers by degree-minutes outside the range: under 60 → 0%, 60 → 3%, 180 → 8%, 480 → 15%, 1,200 or more → 30% (cap).</div>{% endif %}
       <div><button class="cx-btn primary" type="submit">Freeze terms</button></div>
     </form>
   </div>

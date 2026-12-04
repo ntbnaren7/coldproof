@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 import psycopg
 import stripe
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -407,6 +407,50 @@ def seller_adjustment(shipment_id: str, body: SellerAdjIn, user=Depends(auth.req
         conn.commit()
         return r
     return _money(go)
+
+
+@router.post("/shipments/{shipment_id}/documents")
+async def upload_document(shipment_id: str, file: UploadFile = File(...),
+                          user=Depends(auth.require_user), conn=Depends(get_conn)):
+    """Exporter: a PO / spec / e-mail for the terms drafter. Text extracted and hashed."""
+    from app.ai import drafter
+    data = await file.read(drafter.MAX_BYTES + 1)
+    try:
+        r = drafter.upload(conn, shipment_id, user["id"], file.filename or "document.txt", data)
+        conn.commit()
+        return r
+    except drafter.DraftError as e:
+        conn.rollback()
+        return JSONResponse({"detail": e.message}, status_code=e.status)
+
+
+@router.post("/shipments/{shipment_id}/terms/draft")
+def draft_terms(shipment_id: str, user=Depends(auth.require_user), conn=Depends(get_conn)):
+    """Exporter: run the drafter + validator. Never creates terms (the exporter freezes them)."""
+    from app.ai import drafter
+    try:
+        r = drafter.draft(conn, shipment_id, user["id"])
+        conn.commit()
+        return r
+    except drafter.DraftError as e:
+        conn.rollback()
+        return JSONResponse({"detail": e.message}, status_code=e.status)
+
+
+@router.get("/api/shipments/{shipment_id}/terms/proposal")
+def terms_proposal(shipment_id: str, user=Depends(auth.require_user), conn=Depends(get_conn)):
+    """The latest proposal: the exporter and admin only (the documents are the exporter's)."""
+    from app.ai import drafter
+    s = conn.execute("SELECT * FROM shipments WHERE id = %s", (shipment_id,)).fetchone()
+    if s is None or not (user["party"] == "admin" or (user["party"] == "exporter" and
+                                                       user["org_id"] == s["exporter_id"])):
+        raise HTTPException(404, "shipment not found")
+    p = drafter.latest(conn, shipment_id)
+    if p is None:
+        raise HTTPException(404, "no proposal yet")
+    return {"id": p["id"], "status": p["status"], "model": p["model"],
+            "prompt_version": p["prompt_version"], "result": p["validator_result_json"],
+            "form": drafter.form_values(p), "schedule": drafter.schedule(p)}
 
 
 @router.get("/api/shipments/{shipment_id}/settlement")

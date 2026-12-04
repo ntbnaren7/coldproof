@@ -313,3 +313,12 @@ body.ui-console {
 .cx-msg small { color: var(--ink-2); font-size: 12px; }
 .cx-msg p { margin: 4px 0 0; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .cx-msg { max-width: 100%; } .cx-offer { margin: 0 12px 12px; } }
+
+/* step 10: AI terms draft */
+.cx-quote { display: block; margin-top: 4px; font-size: 13px; color: var(--ink-2); font-style: normal; border-left: 2px solid var(--hair); padding-left: 8px; overflow-wrap: anywhere; }
+.cx-quote::before, .cx-quote::after { content: none; }
+.cx-pf.rejected .cx-list-k small, .cx-pf-why { color: var(--crit-ink); }
+.cx-pf.question .cx-list-k small, .cx-pf.default .cx-list-k small { color: var(--warn-ink); }
+.cx-pf-why { display: block; margin-top: 4px; font-size: 12.5px; }
+.cx-qs { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
+.cx-inject { font-size: 13.5px; }

@@ -1,0 +1,11 @@
+PURCHASE ORDER PO-2026-118
+Date: 28 Nov 2026
+Buyer: Gulf Fresh Trading LLC, Al Aweer, Dubai
+Seller: Kayal Coast Seafoods, Kochi, India
+
+Item: Fresh chilled kingfish (Scomberomorus commerson), whole, gutted, on ice
+Quantity: 1,000 kg in 50 insulated boxes
+Total USD 8,000.00
+
+Delivery: FCA COK (Cochin International Airport), by air to DXB
+Payment: 30% advance, balance against invoice after delivery.

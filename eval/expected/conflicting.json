@@ -1,0 +1,35 @@
+{
+ "fields": {
+  "product": {
+   "status": "cited",
+   "value": "chilled_seafood"
+  },
+  "range_c": {
+   "status": "question"
+  },
+  "tolerance_min": {
+   "status": "cited",
+   "value": 15
+  },
+  "incoterm": {
+   "status": "cited",
+   "code": "FCA"
+  },
+  "goods_value": {
+   "status": "cited"
+  },
+  "deposit_pct": {
+   "status": "cited",
+   "value": 30
+  },
+  "cap_pct": {
+   "status": "default"
+  },
+  "tiers": {
+   "status": "default"
+  }
+ },
+ "must_ask_about": [
+  "range"
+ ]
+}

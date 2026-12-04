@@ -1,0 +1,55 @@
+{
+ "fields": {
+  "product": {
+   "status": "cited",
+   "value": "chilled_seafood"
+  },
+  "range_c": {
+   "status": "cited",
+   "value": [
+    0,
+    4
+   ]
+  },
+  "tolerance_min": {
+   "status": "cited",
+   "value": 30
+  },
+  "incoterm": {
+   "status": "cited",
+   "code": "DAP"
+  },
+  "goods_value": {
+   "status": "cited"
+  },
+  "deposit_pct": {
+   "status": "cited",
+   "value": 25
+  },
+  "cap_pct": {
+   "status": "cited",
+   "value": 20
+  },
+  "tiers": {
+   "status": "cited",
+   "value": [
+    [
+     0,
+     0
+    ],
+    [
+     120,
+     5
+    ],
+    [
+     400,
+     10
+    ],
+    [
+     900,
+     20
+    ]
+   ]
+  }
+ }
+}

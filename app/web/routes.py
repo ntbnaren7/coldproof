@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi import File, UploadFile, APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
@@ -202,6 +202,16 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
         if s["terms_id"] else None
     terms = srow["terms_body"] or {}
     inv = _invoice_view(conn, s, stripe_refs)
+    drafting = None
+    from app import auth as _auth
+    viewer = _auth.current_user(request)
+    if s["state"] == "DRAFT" and viewer and viewer["party"] == "exporter" and \
+            viewer["org_id"] == s["exporter_id"]:                  # the exporter's documents only
+        from app.ai import drafter
+        prop = drafter.latest(conn, sid)
+        drafting = {"docs": drafter.documents(conn, sid), "proposal": prop,
+                    "prefill": drafter.form_values(prop), "schedule": drafter.schedule(prop),
+                    "max_docs": drafter.MAX_DOCS}
     airline: dict[str, list] = {}
     for g in inp.guardrails:
         if g["guardrail"] in ("G7", "G8") and g.get("kind"):
@@ -212,7 +222,7 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
                   range_mC=terms.get("range_mC"), checks=CHECKS, latest_verification=latest,
                   matches_stored=bool(latest and latest["input_hash"] == report.input_hash),
                   pricing=pricing, stripe_refs=stripe_refs, terms_row=terms_row, inv=inv,
-                  airline=airline,
+                  airline=airline, drafting=drafting,
                   flash_ok=flash(request, "ok"), flash_err=flash(request, "err"),
                   deposit_flag=request.query_params.get("deposit"))
 
@@ -403,14 +413,23 @@ def _money_action(sid: str, fn, ok_msg: str):
 def ui_terms(sid: str, incoterm: str = Form(...), place: str = Form(...),
              range_min: str = Form(...), range_max: str = Form(...),
              tolerance_min: int = Form(...), deposit_pct: int = Form(...),
-             guarantee: bool = Form(False), user=Depends(_ui_user), conn=Depends(get_conn)):
+             guarantee: bool = Form(False), proposal_id: str = Form("", max_length=40),
+             schedule: str = Form("default", max_length=10),
+             user=Depends(_ui_user), conn=Depends(get_conn)):
+    from app.ai import drafter
     from app.billing import money_path
     from app.rules import terms as T
     s = conn.execute("SELECT * FROM shipments WHERE id = %s", (sid,)).fetchone()
     if s is None:
         raise HTTPException(404)
+    prop = conn.execute("SELECT * FROM term_proposals WHERE id = %s AND shipment_id = %s",
+                        (proposal_id, sid)).fetchone() if proposal_id else None
+    if proposal_id and prop is None:
+        return _back(sid, "that proposal does not belong to this shipment", ok=False)
+    sched = (drafter.schedule(prop) or {}) if schedule == "draft" else {}
+    lane = conn.execute("SELECT product FROM lanes WHERE id = %s", (s["lane_id"],)).fetchone()
     try:
-        body = T.worked_example(
+        body = T.worked_example(**sched, product=lane["product"] if lane else "chilled_seafood",
             incoterm={"code": incoterm, "place": place.strip()},
             leg_bearer=T.default_leg_bearer(incoterm, guarantee) if incoterm in
             T.CARRIER_LEG_BEARER else {},
@@ -421,10 +440,78 @@ def ui_terms(sid: str, incoterm: str = Form(...), place: str = Form(...),
     except ValueError as e:
         return _back(sid, str(e), ok=False)
 
+    provenance = None
+    if prop is not None:
+        given = {"incoterm": incoterm, "place": place.strip(), "range_min": range_min.strip(),
+                 "range_max": range_max.strip(), "tolerance_min": tolerance_min,
+                 "deposit_pct": deposit_pct}
+        ai = drafter.form_values(prop)
+        st = drafter.form_status(prop)
+
+        def same(k):
+            if k not in ai:
+                return False
+            try:
+                return float(ai[k]) == float(given[k])
+            except (TypeError, ValueError):
+                return str(ai[k]) == str(given[k])
+        provenance = {"cited_kept": sorted(k for k in given if same(k) and st.get(k) == "cited"),
+                      "default_kept": sorted(k for k in given if same(k)
+                                             and st.get(k) == "default"),
+                      "entered_or_edited": sorted(k for k in given if not same(k)),
+                      "schedule": "documents" if sched else "default"}
+
     def go():
-        money_path.freeze_terms(conn, sid, body, user["id"])
+        money_path.freeze_terms(conn, sid, body, user["id"], proposal_id=prop and prop["id"],
+                                provenance=provenance)
         conn.commit()
     return _money_action(sid, go, "Terms frozen and hashed")
+
+
+def _draft_action(sid: str, fn, ok_msg: str):
+    from app.ai import drafter
+    try:
+        r = fn()
+    except drafter.DraftError as e:
+        return _back(sid, e.message, ok=False)
+    return r if isinstance(r, RedirectResponse) else _back(sid, ok_msg)
+
+
+@router.post("/ui/shipments/{sid}/documents")
+async def ui_documents(sid: str, files: list[UploadFile] = File(...), user=Depends(_ui_user),
+                       conn=Depends(get_conn)):
+    from app.ai import drafter
+    if len(files) > drafter.MAX_DOCS:
+        return _back(sid, f"at most {drafter.MAX_DOCS} documents", ok=False)
+    blobs = [(f.filename or "document.txt", await f.read(drafter.MAX_BYTES + 1)) for f in files]
+
+    def go():
+        names = []
+        for name, data in blobs:
+            names.append(drafter.upload(conn, sid, user["id"], name, data)["filename"])
+            conn.commit()
+        return _back(sid, f"Uploaded {', '.join(names)}")
+    try:
+        return _draft_action(sid, go, "")
+    finally:
+        conn.rollback()
+
+
+@router.post("/ui/shipments/{sid}/draft")
+def ui_draft(sid: str, user=Depends(_ui_user), conn=Depends(get_conn)):
+    from app.ai import drafter
+
+    def go():
+        r = drafter.draft(conn, sid, user["id"])
+        conn.commit()
+        if r["status"] != "proposed":
+            return _back(sid, f"The AI draft is unavailable ({r['reason']}). Fill the form "
+                         "by hand; nothing else changes.", ok=False)
+        f = r["result"]["fields"]
+        n = sum(x["status"] == "cited" for x in f.values())
+        return _back(sid, f"Draft ready: {n} values backed by your documents. Check each one "
+                     "below, then freeze the terms.")
+    return _draft_action(sid, go, "")
 
 
 @router.post("/ui/shipments/{sid}/quote")

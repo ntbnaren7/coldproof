@@ -1,0 +1,3 @@
+Cold chain requirement (buyer's QA manual, US edition):
+Product must be held between 32 and 39 °F during all transport.
+A brief excursion of up to 15 minutes during transfers is acceptable.
