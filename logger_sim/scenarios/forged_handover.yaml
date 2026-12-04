@@ -1,0 +1,28 @@
+name: Forged handover - the case A warm spell pushed onto the airline
+description: >
+  Attack for the "tamper live" demo. The real trip is case A (95 min warm on the truck, the
+  exporter's leg, $640 off). The handover scan is recorded at 22:58, 1 h 42 min BEFORE the
+  airline actually accepted the cargo (RCS 00:40), so the warm spell would fall on the air leg
+  and the exporter would escape the adjustment. Its photo is a re-saved, slightly brightened
+  copy of the dispatch photo. Expected: G7 (airline records) and G5 (near-copy photo) flag ->
+  manual review, nothing billed.
+shipment_id: shp_demo
+device_id: lg-0007
+seed: 20261205
+interval_s: 300
+logger_start: "2026-12-04T22:10:00Z"
+range_mC: {min: 0, max: 4000}
+baseline: {center_mC: 2600, wander_mC: 120, min_mC: 1800, max_mC: 3300}
+logger_stop: "2026-12-05T12:20:00Z"
+checkpoints:
+  dispatch:   "2026-12-04T22:30:00Z"
+  handover:   "2026-12-04T22:58:00Z"
+  collection: "2026-12-05T11:25:00Z"
+  delivery:   "2026-12-05T12:15:00Z"
+excursions:
+  - start: "2026-12-04T23:00:00Z"
+    values_mC: [5200, 5900, 6200, 6300, 6300, 6300, 6300, 6300, 6300, 6200, 6200, 6200, 6200, 6100, 6100, 6100, 6000, 5900, 5800]
+expected: {guardrails_flag: [G5, G7], verdict: review}
+
+replay:
+  reuse_photo: {handover: dispatch}

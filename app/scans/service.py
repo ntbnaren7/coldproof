@@ -27,7 +27,7 @@ from app.canonical import CanonicalError, canonical, sha256_hex
 from app.config import settings
 from app.ids import new_id
 from app.ingest import readings as ingest_mod
-from app.scans import phone_keys
+from app.scans import phone_keys, photo_hash
 from app.state_machine import SCAN_PARTY, TransitionError, shipment_machine
 
 CHALLENGE_TTL_S = 120
@@ -294,6 +294,22 @@ def _submit(conn, user, bundle_text, bundle_sig, photo, network_country, replay_
         raise ScanRejected(422, "photo_mismatch", "photo is not the one the phone signed")
     reused = conn.execute("SELECT checkpoint_id FROM photos WHERE sha256 = %s LIMIT 1",
                           (photo_sha,)).fetchone()
+    try:
+        phash = photo_hash.dhash(photo)
+        shapes = photo_hash.variants(photo)          # mirrored / rotated copies count too
+    except photo_hash.BadImage as e:
+        raise ScanRejected(422, "bad_photo", str(e)) from e
+    # Near-duplicate of ANY earlier photo (this scale: a scan of all hashes; production would
+    # use a BK-tree or an index on hash bands).
+    near = None
+    rows = [] if photo_hash.low_detail(phash) else conn.execute(
+        "SELECT checkpoint_id, phash FROM photos WHERE phash IS NOT NULL").fetchall()
+    for p in rows:
+        if photo_hash.low_detail(p["phash"]):
+            continue
+        d = min(photo_hash.distance(v, p["phash"]) for v in shapes)
+        if d <= photo_hash.NEAR_BITS and (near is None or d < near[1]):
+            near = (p["checkpoint_id"], d)
 
     # G2 logger: the paired logger signed THIS code into its chain.
     env = b["logger"]
@@ -329,6 +345,12 @@ def _submit(conn, user, bundle_text, bundle_sig, photo, network_country, replay_
                                "is not a known airline; check the air waybill")
         if s["awb_number"] and s["awb_number"] != awb_number:
             raise ScanRejected(409, "awb_mismatch", "AWB differs from the one on file")
+        # One air waybill = one consignment: borrowing another shipment's AWB would borrow its
+        # airline records (G7/G8).
+        other = conn.execute("SELECT id FROM shipments WHERE awb_number = %s AND id <> %s"
+                             " AND state <> 'CANCELLED' LIMIT 1", (awb_number, sid)).fetchone()
+        if other:
+            raise ScanRejected(409, "awb_in_use", "this AWB belongs to another shipment")
 
     # G6 location: simulated only via an admin-armed grant on a demo shipment (S1).
     grant = None
@@ -418,17 +440,19 @@ def _submit(conn, user, bundle_text, bundle_sig, photo, network_country, replay_
              grant["id"] if grant else None, received_ms, replay_ts is not None))
         ctype = "image/jpeg" if photo[:3] == b"\xff\xd8\xff" else "image/png"
         conn.execute("INSERT INTO photos (id, checkpoint_id, sha256, storage_path, content_type,"
-                     " bytes) VALUES (%s, %s, %s, %s, %s, %s)",
+                     " bytes, phash) VALUES (%s, %s, %s, %s, %s, %s, %s)",
                      (new_id("pho"), cid, photo_sha, f"{photo_sha}.{ctype[6:]}", ctype,
-                      len(photo)))
+                      len(photo), phash))
         results = {
             "G1": ("pass", {"code_age_ms": wall_ms - int(ch["issued_at"].timestamp() * 1000)}),
             "G2": ("pass", {"logger": dev_row["id"], "seq": rec["seq"], "head": env["hash"]}),
             "G3": ("pass", {"server_received_ms": received_ms, **(
                 {"replay": True, "wall_clock_ms": wall_ms} if replay_ts is not None else {})}),
             "G4": ("pass", {"photo_sha256": photo_sha}),
-            "G5": (("flag" if reused else "pass"),
-                   {"exact_reuse_of": reused["checkpoint_id"]} if reused else {}),
+            "G5": (("flag" if reused or near else "pass"),
+                   {"phash": phash,
+                    **({"exact_reuse_of": reused["checkpoint_id"]} if reused else {}),
+                    **({"near_copy_of": near[0], "distance_bits": near[1]} if near else {})}),
             "G6": (_worse(gf.result, integ.result),
                    {"geofence": gf.result, "integrity": integ.result,
                     "simulated": integ.simulated}),

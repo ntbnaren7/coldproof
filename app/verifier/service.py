@@ -11,6 +11,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from app import audit
+from app.carrier import feed as carrier_feed
 from app.ids import new_id
 from app.state_machine import shipment_machine
 from app.verifier.core import Config, DeviceInput, Inputs, Report, Scan, StoredRow, verify
@@ -63,8 +64,11 @@ def load_inputs(conn: psycopg.Connection, shipment_id: str) -> tuple[Inputs, dic
              for c in conn.execute("SELECT * FROM checkpoints WHERE shipment_id = %s",
                                    (shipment_id,))]
     guards = []
+    # G7/G8 are recomputed from the airline records on every check (stored copies are the record
+    # of what the final verification saw, never an input).
     for g in conn.execute("SELECT guardrail, result, detail_json FROM guardrail_results"
-                          " WHERE shipment_id = %s ORDER BY id", (shipment_id,)):
+                          " WHERE shipment_id = %s AND guardrail NOT IN ('G7', 'G8')"
+                          " ORDER BY id", (shipment_id,)):
         d = g["detail_json"] or {}
         why = None
         if g["guardrail"] == "G6":
@@ -77,9 +81,19 @@ def load_inputs(conn: psycopg.Connection, shipment_id: str) -> tuple[Inputs, dic
                 if gf.get("result") != "pass":
                     bad.insert(0, "geofence: " + gf.get("reason", gf.get("result", "")))
                 why = "; ".join(bad)[:300] or None
+        if g["guardrail"] == "G5" and g["result"] != "pass":
+            if d.get("exact_reuse_of"):
+                why = "the photo is an exact copy of an earlier scan's photo"
+            elif d.get("near_copy_of"):
+                why = (f"the photo is a near copy ({d.get('distance_bits')} of 64 bits differ) "
+                       "of an earlier scan's photo")
         guards.append({"guardrail": g["guardrail"], "result": g["result"],
                        "kind": d.get("kind"), "checkpoint_id": d.get("checkpoint_id"),
                        "why": why})
+    tol = (s["terms_body"] or {}).get("carrier_scan_tolerance_s")
+    cps = conn.execute("SELECT id, kind, awb_number, server_received_at FROM checkpoints"
+                       " WHERE shipment_id = %s", (shipment_id,)).fetchall()
+    guards += carrier_feed.checks_for(conn, s, cps, tol)
     inp = Inputs(shipment_id=shipment_id, guardrails=guards,
                  delivered=s["state"] == "DELIVERED" or s["state"] in POST_DELIVERY,
                  devices=devices, scans=scans, ledger_intact=audit.verify_chain(conn).ok,
@@ -109,6 +123,14 @@ def run(conn: psycopg.Connection, shipment_id: str, actor: str) -> tuple[Report,
                       "reviews": sum(f.severity == "review" for f in report.findings),
                       "gaps": len(report.gaps)},
                      shipment_id=shipment_id)
+        for g in inp.guardrails:
+            if g.get("computed"):
+                conn.execute("INSERT INTO guardrail_results (shipment_id, guardrail, result,"
+                             " detail_json) VALUES (%s, %s, %s, %s)",
+                             (shipment_id, g["guardrail"], g["result"], Jsonb({
+                                 "checkpoint_id": g["checkpoint_id"], "kind": g["kind"],
+                                 "why": g["why"], "verification_id": vid,
+                                 **(g.get("detail") or {})})))
         trigger = "verify_pass" if report.verdict == "pass" else "verify_not_pass"
         shipment_machine.fire(conn, shipment_id, trigger, actor,
                               {"verification_id": vid, "verdict": report.verdict})

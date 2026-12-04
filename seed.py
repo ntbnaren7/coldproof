@@ -143,17 +143,8 @@ def run(conn: psycopg.Connection) -> None:
                 conn.execute("UPDATE users SET password_hash = %s WHERE id = %s"
                              " AND password_hash IS NULL", (auth.hash_password(demo_pw), uid))
         load_places(conn)
-        for ev in json.loads((SEED_DIR / "carrier_events.json").read_text()):
-            conn.execute(
-                "INSERT INTO carrier_events (awb_number, status_code, station, event_at, source)"
-                " VALUES (%s, %s, %s, %s, 'mock_feed') ON CONFLICT DO NOTHING",
-                (ev["awb"], ev["code"], ev["station"], ev["at"]))
-        for f in json.loads((SEED_DIR / "flights.json").read_text()):
-            conn.execute(
-                "INSERT INTO flights (awb_number, flight_no, sched_dep, sched_arr, actual_dep,"
-                " actual_arr) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                (f["awb"], f["flight_no"], f["sched_dep"], f["sched_arr"],
-                 f["actual_dep"], f["actual_arr"]))
+        # seed/carrier_events.json + flights.json are the mock airline feed TEMPLATE; trips get
+        # their own aligned copy (app/carrier/feed.insert_mock_feed), never the raw dates.
         exists = conn.execute("SELECT 1 FROM shipments WHERE id = %s",
                               (DEMO_SHIPMENT_ID,)).fetchone()
         if not exists:

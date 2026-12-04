@@ -229,6 +229,8 @@ body.ui-console {
 .cx-scan:last-child { border-bottom: 0; }
 .cx-scan-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; }
 .cx-scan-time { margin-left: auto; font-size: 12px; color: var(--ink-2); }
+.cx-scan-airline { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-top: 8px; font-size: 12.5px; color: var(--ink-2); }
+.cx-scan-airline small { font-size: 12px; color: var(--ink-3); }
 .cx-scan-checks { display: flex; gap: 8px 22px; flex-wrap: wrap; margin-top: 8px; font-size: 12.5px; color: var(--ink-2); align-items: center; }
 
 /* invoice */

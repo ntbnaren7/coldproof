@@ -256,6 +256,9 @@
           {% if c.awb_number and c.kind == 'handover' %}<span>Air waybill <span class="mono">{{ c.awb_number }}</span></span>{% endif %}
           {% if c.photo_sha256 and me %}<a href="/photos/{{ c.photo_sha256 }}" target="_blank" rel="noopener">View photo</a>{% endif %}
         </div>
+        {% for g in airline.get(c.kind, []) %}
+        <div class="cx-scan-airline"><span>{{ 'Airline record' if g.guardrail == 'G7' else 'Flight timing' }} {{ result_chip(g.result) }}</span><small>{{ g.why }}</small></div>
+        {% endfor %}
       </li>
     {% endfor %}
     </ol>
@@ -273,7 +276,7 @@
       </form>
       {% if s.state == 'DEPOSIT_PAID' and not checkpoints and not readings_total %}
       <form method="post" action="/ui/shipments/{{ s.id }}/replay" class="cx-inline">
-        <label>Replay a scenario<select name="scenario">{% for k in ['case_a','case_b','clean','case_c','tampered'] %}<option>{{ k }}</option>{% endfor %}</select></label>
+        <label>Replay a scenario<select name="scenario">{% for k in ['case_a','case_b','clean','case_c','tampered','forged_handover'] %}<option>{{ k }}</option>{% endfor %}</select></label>
         <button class="cx-btn" type="submit">Replay four scans and logger upload</button>
         <small class="cx-hint">Same scan pipeline with the scenario's times; every scan is labelled replay.</small>
       </form>

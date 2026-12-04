@@ -134,7 +134,13 @@ def test_only_researched_route_is_verified(conn):
             assert r["source"].startswith("ESTIMATE")
 
 
+def _template_feed(conn):
+    from app.carrier import feed
+    feed.insert_mock_feed(conn, "176-12345675", feed.TEMPLATE_DISPATCH)
+
+
 def test_mock_flight_fits_verified_route(conn):
+    _template_feed(conn)
     route = conn.execute("SELECT * FROM routes WHERE origin_iata = 'COK'"
                          " AND dest_iata = 'DXB'").fetchone()
     f = conn.execute("SELECT * FROM flights WHERE awb_number = '176-12345675'").fetchone()
@@ -144,6 +150,7 @@ def test_mock_flight_fits_verified_route(conn):
 
 
 def test_carrier_events_are_ordered_and_match_flight(conn):
+    _template_feed(conn)
     ev = {r["status_code"]: r for r in conn.execute(
         "SELECT * FROM carrier_events WHERE awb_number = '176-12345675'")}
     order = ["RCS", "DEP", "ARR", "RCF", "DLV"]

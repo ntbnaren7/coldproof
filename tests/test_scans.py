@@ -20,7 +20,7 @@ from app import auth, demo_location, reference
 from app.canonical import canonical
 from app.ingest import readings as ing
 from app.main import app
-from evidence_kit import as_user
+from evidence_kit import as_user, camera_jpeg
 from logger_sim.device import Logger
 from test_ingest import count
 
@@ -90,7 +90,7 @@ def scan(world, conn, kind, *, user=None, code=None, sign_code=None, photo=None,
         assert r.status_code == 200, r.text
         code = r.json()["code"]
     env = world["lg"].sign_challenge("shp_demo", sign_code or code, int(time.time()))
-    photo = photo if photo is not None else b"\xff\xd8\xff\xe0" + os.urandom(2000)
+    photo = photo if photo is not None else camera_jpeg()
     bundle = {
         "shipment_id": "shp_demo", "kind": kind, "code": code,
         "photo_sha256": hashlib.sha256(photo).hexdigest(), "scanner_device_id": phone.id,
@@ -273,7 +273,7 @@ def test_handover_needs_a_valid_awb(world, conn):
 
 
 def test_exact_photo_reuse_is_flagged(world, conn):
-    photo = b"\xff\xd8\xff\xe0" + b"same-photo" * 50
+    photo = camera_jpeg()
     assert scan(world, conn, "dispatch", photo=photo)[0].status_code == 200
     r, _ = scan(world, conn, "handover", photo=photo)
     assert r.status_code == 200 and r.json()["photo_reused"] is True
@@ -423,7 +423,7 @@ def test_forked_logger_record_cannot_become_a_scan_head(world, conn):
     last = envs[-1]["record"]
     fork = chain.seal({**last, "type": "checkpoint", "challenge_code": code,
                        "temp_mC": last["temp_mC"]}, world["lg"]._key())      # same seq as stored
-    photo = b"\xff\xd8\xff\xe0" + os.urandom(500)
+    photo = camera_jpeg()
     bundle = {"shipment_id": "shp_demo", "kind": "dispatch", "code": code,
               "photo_sha256": hashlib.sha256(photo).hexdigest(), "scanner_device_id": phone.id,
               "location": {"source": "device_gps", "fixes": fixes_at(conn, "dispatch")},
@@ -451,3 +451,42 @@ def test_logout_is_post_only(world, conn):
     assert c.get("/logout").status_code == 405
     r = c.post("/logout", follow_redirects=False)
     assert r.status_code == 303 and "cp_session" in r.headers.get("set-cookie", "")
+
+
+def test_near_copy_of_an_earlier_photo_is_flagged(world, conn):
+    """G5 perceptual hash: a brightened, re-saved copy has a new SHA-256 but looks the same."""
+    from app.demo.replay import reworked_copy
+    first = camera_jpeg()
+    assert scan(world, conn, "dispatch", photo=first)[0].status_code == 200
+    copy = reworked_copy(first)
+    assert hashlib.sha256(copy).digest() != hashlib.sha256(first).digest()
+    r, _ = scan(world, conn, "handover", photo=copy)
+    assert r.status_code == 200
+    g = conn.execute("SELECT detail_json FROM guardrail_results WHERE guardrail = 'G5'"
+                     " AND result = 'flag'").fetchone()["detail_json"]
+    assert g["near_copy_of"] and g["distance_bits"] <= 6
+
+
+def test_different_photos_are_not_flagged(world, conn):
+    for kind in ("dispatch", "handover"):
+        assert scan(world, conn, kind)[0].status_code == 200
+    assert count(conn, "guardrail_results", "guardrail = 'G5' AND result = 'flag'") == 0
+
+
+def test_a_file_that_is_not_a_real_image_is_refused(world, conn):
+    r, _ = scan(world, conn, "dispatch", photo=b"\xff\xd8\xff\xe0" + os.urandom(800))
+    assert r.status_code == 422 and r.json()["code"] == "bad_photo"
+    assert count(conn, "checkpoints") == 0
+
+
+def test_awb_of_another_shipment_cannot_be_borrowed(world, conn):
+    """Security review, step 9: one AWB = one consignment (else its airline records are borrowed)."""
+    from app.models.shipments import create_shipment
+    create_shipment(conn, exporter_id="exp_demo", importer_id="imp_demo",
+                    goods_value_minor=800_000, currency="usd", actor="test", shipment_id="shp_x")
+    conn.execute("UPDATE shipments SET awb_number = %s WHERE id = 'shp_x'", (AWB,))
+    conn.commit()
+    scan(world, conn, "dispatch")
+    r, _ = scan(world, conn, "handover")
+    assert r.status_code == 409 and r.json()["code"] == "awb_in_use"
+

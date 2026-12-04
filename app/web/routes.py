@@ -202,12 +202,17 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
         if s["terms_id"] else None
     terms = srow["terms_body"] or {}
     inv = _invoice_view(conn, s, stripe_refs)
+    airline: dict[str, list] = {}
+    for g in inp.guardrails:
+        if g["guardrail"] in ("G7", "G8") and g.get("kind"):
+            airline.setdefault(g["kind"], []).append(g)
     return render(request, "shipment.html", active="shipments", s=s, checkpoints=checkpoints,
                   entries=entries, expected=expected, main_path=MAIN_PATH, report=report,
                   devices=devices, readings_total=sum(d["readings"] for d in devices),
                   range_mC=terms.get("range_mC"), checks=CHECKS, latest_verification=latest,
                   matches_stored=bool(latest and latest["input_hash"] == report.input_hash),
                   pricing=pricing, stripe_refs=stripe_refs, terms_row=terms_row, inv=inv,
+                  airline=airline,
                   flash_ok=flash(request, "ok"), flash_err=flash(request, "err"),
                   deposit_flag=request.query_params.get("deposit"))
 

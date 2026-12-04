@@ -28,7 +28,8 @@ def fake(monkeypatch, tmp_path):
     monkeypatch.setenv("LOGGER_HOME", str(tmp_path / "loggers"))
     monkeypatch.setenv("PHOTO_DIR", str(tmp_path / "photos"))
     from app.billing import finalise as F
-    for mod in (service, rp, F):
+    from app.carrier import feed as carrier_feed
+    for mod in (service, rp, F, carrier_feed):
         monkeypatch.setattr(mod, "settings", dataclasses.replace(mod.settings, demo_mode=True))
     return f
 

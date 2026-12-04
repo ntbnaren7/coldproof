@@ -18,10 +18,9 @@ from the page as usual. The invoice that results is a real Stripe (test mode) in
 
 import base64
 import hashlib
+import io
 import os
-import struct
 import time
-import zlib
 from pathlib import Path
 
 from cryptography.hazmat.primitives import hashes
@@ -30,6 +29,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 from app import audit
 from app.canonical import canonical
+from app.carrier import feed as carrier_feed
 from app.config import settings
 from app.ingest import readings as ingest_mod
 from app.scans import service
@@ -37,10 +37,9 @@ from app.state_machine import SCAN_PARTY
 from logger_sim import scenario
 from logger_sim.device import Logger
 
-SCENARIOS = ("clean", "case_a", "case_b", "case_c", "tampered")
+SCENARIOS = ("clean", "case_a", "case_b", "case_c", "tampered", "forged_handover")
 SCEN_DIR = Path(scenario.__file__).resolve().parent / "scenarios"
 SERVER_LAG_S = 20
-DEMO_AWB = "176-12345675"
 
 
 class ReplayError(Exception):
@@ -67,24 +66,32 @@ def _b64u(i: int) -> str:
     return base64.urlsafe_b64encode(i.to_bytes(32, "big")).rstrip(b"=").decode()
 
 
-def photo_png(label: str) -> bytes:
-    """A small, unique PNG (grey 'replay' card with a per-scan noise row): never reused (G5)."""
-    w, h = 96, 64
-    seed = hashlib.sha256(label.encode() + os.urandom(16)).digest()
-    rows = []
-    for y in range(h):
-        if y < 4:
-            row = bytes(seed[(x + y * 7) % 32] for x in range(w * 3))
-        else:
-            row = bytes([200, 205, 212] * w)
-        rows.append(b"\x00" + row)
+def photo_jpeg(label: str) -> bytes:
+    """A unique stand-in camera photo: a random 8x8 block pattern (so its perceptual hash is
+    unlike any other photo's, G5) with the replay label in the JPEG comment."""
+    from PIL import Image
+    im = Image.frombytes("L", (8, 8), os.urandom(64)).resize((640, 480), Image.Resampling.NEAREST)
+    out = io.BytesIO()
+    im.convert("RGB").save(out, "JPEG", quality=85,
+                           comment=f"ColdProof demo replay: {label}".encode())
+    return out.getvalue()
 
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + \
-            struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
-            + chunk(b"tEXt", b"Comment\x00ColdProof demo replay: " + label.encode())
-            + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+
+def reworked_copy(data: bytes) -> bytes:
+    """The 'old photo' attack: an earlier photo, brightened a little and re-saved at a different
+    quality, so its bytes (and SHA-256) differ but it still looks the same (G5 near copy)."""
+    from PIL import Image, ImageEnhance
+    with Image.open(io.BytesIO(data)) as im:
+        im2 = ImageEnhance.Brightness(im.convert("RGB")).enhance(1.06)
+        out = io.BytesIO()
+        im2.save(out, "JPEG", quality=72)
+    return out.getvalue()
+
+
+def demo_awb(sid: str) -> str:
+    """A valid, per-shipment Emirates (176) air waybill: 7-digit serial + mod-7 check digit."""
+    serial = int(hashlib.sha256(sid.encode()).hexdigest(), 16) % 10_000_000
+    return f"176-{serial:07d}{serial % 7}"
 
 
 def _users(conn, s: dict) -> dict[str, dict]:
@@ -145,7 +152,12 @@ def replay(conn, admin: dict, sid: str, name: str, *, now: int | None = None) ->
                     [(t, 1, "checkpoint", k) for t, k in tl.checkpoints])
     phones: dict[str, _Phone] = {}
     scans = []
-    awb = s["awb_number"] or DEMO_AWB
+    photos: dict[str, bytes] = {}
+    awb = s["awb_number"] or demo_awb(sid)
+    # The airline's own record of the real trip (mock feed), aligned to the scenario's dispatch.
+    # A scenario that forges a scan time changes the scan, never this feed.
+    true_dispatch = scenario.ts_of(sc["checkpoints"]["dispatch"])
+    reuse = (sc.get("replay") or {}).get("reuse_photo", {})
     for t, _, typ, val in events:
         if typ == "reading":
             lg.read(sid, val, t)
@@ -167,7 +179,9 @@ def replay(conn, admin: dict, sid: str, name: str, *, now: int | None = None) ->
             conn.rollback()
             raise ReplayError(e.status, f"{kind}: {e.message}") from e
         env = lg.sign_challenge(sid, code, t)
-        photo = photo_png(f"{sid} {kind} {name}")
+        src = reuse.get(kind)
+        photo = reworked_copy(photos[src]) if src in photos else photo_jpeg(f"{sid} {kind} {name}")
+        photos[kind] = photo
         bundle = {"shipment_id": sid, "kind": kind, "code": code,
                   "photo_sha256": hashlib.sha256(photo).hexdigest(),
                   "scanner_device_id": phone.id,
@@ -180,6 +194,10 @@ def replay(conn, admin: dict, sid: str, name: str, *, now: int | None = None) ->
         except service.ScanRejected as e:
             conn.commit()                       # keep the scan.rejected audit entry
             raise ReplayError(e.status, f"{kind} scan refused: {e.message}") from e
+        if kind == "dispatch":
+            # Written only once the trip has really started, so a refused first attempt leaves
+            # no stale airline data behind for a retry.
+            carrier_feed.insert_mock_feed(conn, awb, true_dispatch, source="mock_feed:demo")
         conn.commit()
         scans.append({"kind": kind, "checkpoint_id": r["checkpoint_id"],
                       "geofence": r["geofence"]["result"], "integrity": r["integrity"]["result"]})

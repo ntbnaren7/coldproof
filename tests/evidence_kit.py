@@ -94,8 +94,9 @@ def reseal(env: dict, logger: Logger, **changes) -> dict:
 
 # --- database stand-ins for later steps ---------------------------------------------------------
 
-def record_scans(conn, envs, *, lag_s=20):
-    """Stand-in for step 7's live scans: one checkpoints row per OFFLINE-<KIND> record."""
+def record_scans(conn, envs, *, lag_s=20, feed=True):
+    """Stand-in for step 7's live scans: one checkpoints row per OFFLINE-<KIND> record, plus the
+    mock airline feed for the trip (G7/G8) unless feed=False."""
     party_user = {"dispatch": "usr_exporter", "handover": "usr_forwarder",
                   "collection": "usr_importer", "delivery": "usr_importer"}
     for e in envs:
@@ -110,6 +111,11 @@ def record_scans(conn, envs, *, lag_s=20):
             (f"chk_{kind}", r["shipment_id"], kind, r["device_id"], r["seq"], e["hash"], r["ts"],
              r["challenge_code"], party_user[kind], r["ts"] + lag_s,
              "176-12345675" if kind == "handover" else None))
+    dispatch = [e["record"]["ts"] for e in envs if e["record"]["type"] == "checkpoint"
+                and e["record"]["challenge_code"] == "OFFLINE-DISPATCH"]
+    if dispatch and feed:
+        from app.carrier import feed as carrier_feed
+        carrier_feed.insert_mock_feed(conn, "176-12345675", dispatch[0], source="airline_test")
     conn.execute("UPDATE shipments SET state = 'DELIVERED' WHERE id = 'shp_demo'")
     conn.commit()
 
@@ -140,3 +146,15 @@ def as_user(client, user_id: str):
     from app import auth
     client.cookies.set(auth.COOKIE, auth.make_session(user_id))
     return client
+
+
+def camera_jpeg(seed: bytes | None = None) -> bytes:
+    """A real, decodable JPEG with a random pattern: unlike any other photo (G5)."""
+    import io
+    import os
+    from PIL import Image
+    im = Image.frombytes("L", (8, 8), (seed or os.urandom(64))[:64].ljust(64, b"\0"))
+    out = io.BytesIO()
+    im.resize((320, 240), Image.Resampling.NEAREST).convert("RGB").save(out, "JPEG", quality=85)
+    return out.getvalue()
+

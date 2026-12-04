@@ -21,7 +21,7 @@ from typing import Any
 from app import chain, crypto
 from app.canonical import canonical_hash, sha256_hex
 
-RULES_VERSION = "verifier-2"      # 2: scan safeguards (guardrail_results) force review
+RULES_VERSION = "verifier-3"      # 2: scan safeguards force review; 3: airline records (G7/G8)
 KINDS = ("dispatch", "handover", "collection", "delivery")
 
 # Display order + plain-language names for the evidence page.
