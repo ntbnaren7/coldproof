@@ -49,11 +49,13 @@
             </select></label>
           <label data-mode="shipment">AWB
             <input id="probe-awb" type="text" value="176-12345675" size="13" class="mono" autocomplete="off"></label>
-          <label>GPS accuracy <span id="acc-val" class="num">20 m</span>
-            <input id="probe-acc" type="range" min="5" max="150" value="20" step="5"></label>
         </div>
-        <div id="probe-result" class="probe-result" aria-live="polite">
-          <span class="muted">Tap the map to place a GPS fix.</span>
+        <label class="acc-row"><span>GPS accuracy</span>
+          <input id="probe-acc" type="range" min="5" max="150" value="20" step="5">
+          <span id="acc-val" class="num">20 m</span></label>
+        <div id="probe-result" class="probe-result is-empty" aria-live="polite">
+          <div class="probe-empty"><span class="pe-icon">{{ icon('pin', 18) }}</span>
+            <b>No GPS fix yet</b><span>Tap anywhere on the map to test that spot.</span></div>
         </div>
       </div>
     </div>
@@ -98,4 +100,4 @@
   </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/places.js" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/places.js?v=20" defer></script>{% endblock %}

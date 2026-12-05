@@ -795,10 +795,9 @@ body.ui-console {
 .ui-console input[type="file"]::file-selector-button:hover { background: #3a3a3c; }
 
 /* --- geofence: probe fills the column beside the map; safeguards as a tile grid -------------- */
-.ui-console .probe-col { align-content: stretch; }
+.ui-console .probe-col { align-content: start; }
 .ui-console .probe-card { display: flex; flex-direction: column; }
 .ui-console .probe-card .probe { flex: 1; display: flex; flex-direction: column; gap: 12px; }
-.ui-console .probe-card .probe-result { flex: 1; min-height: 88px; }
 .ui-console .safeguards { list-style: none; margin: 0; padding: 0; display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .ui-console .safeguards li { background: var(--surface-2); border-radius: var(--r-ctl);
@@ -811,5 +810,28 @@ body.ui-console {
 .ui-console .safeguards .sg-note .sg-n { color: var(--accent-ink); }
 @media (max-width: 1100px) { .ui-console .safeguards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .ui-console .safeguards { grid-template-columns: 1fr; } }
-.ui-console .grid.probe-col { align-self: stretch; grid-template-rows: 1fr; height: 100%; }
-.ui-console .probe-card .probe-result:has(> .muted:only-child) { display: grid; place-items: center; text-align: center; }
+
+/* --- geofence probe: one-line accuracy slider, empty state, Settings-style result ----------- */
+.ui-console .acc-row { display: grid; grid-template-columns: auto 1fr 48px; align-items: center; gap: 12px;
+  font-size: 13px; color: var(--ink-2); margin: 0; }
+.ui-console .acc-row input[type="range"] { width: 100%; height: 22px; margin: 0; }
+.ui-console .acc-row #acc-val { text-align: right; color: var(--ink); font-weight: 500; }
+.ui-console .probe-card .probe-result { padding: 16px; font-size: 13px; color: var(--ink-2); }
+.ui-console .probe-result.is-empty { display: grid; place-items: center; background: transparent;
+  border: 1px dashed var(--hair-2, rgba(255,255,255,.12)); }
+.ui-console .probe-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.ui-console .probe-empty .pe-icon { width: 40px; height: 40px; display: grid; place-items: center; margin-bottom: 8px;
+  border-radius: var(--r-ctl); background: var(--surface-2); color: var(--accent-ink); }
+.ui-console .probe-empty b { font-size: 14px; font-weight: 600; color: var(--ink); }
+.ui-console .probe-empty span:last-child { font-size: 12.5px; color: var(--ink-3); }
+.ui-console .pr-head { display: flex; }
+.ui-console .pr-reason { margin: 10px 0 12px; font-size: 13.5px; line-height: 1.45; color: var(--ink); }
+.ui-console .pr-rows { margin: 0; }
+.ui-console .pr-rows > div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0;
+  border-top: 1px solid var(--hair); font-size: 12.5px; }
+.ui-console .pr-rows dt { color: var(--ink-2); }
+.ui-console .pr-rows dd { margin: 0; text-align: right; color: var(--ink); overflow-wrap: anywhere; }
+.ui-console .pr-rows dd.mono { font-size: 11.5px; }
+.ui-console .probe-result.is-empty { padding: 22px 16px; }
+.ui-console .probe-empty .pe-icon { width: 34px; height: 34px; margin-bottom: 6px; }
+.ui-console .pr-reason::first-letter { text-transform: uppercase; }
