@@ -756,3 +756,23 @@ body.ui-console {
 .ui-console .signin .btn.primary { height: 38px; justify-content: center; font-size: 14px; margin-top: 4px; }
 .ui-console .signin-foot { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--hair); text-align: center; font-size: 12px; color: var(--ink-3); }
 .ui-console ::placeholder { color: var(--ink-3); }
+
+/* --- live scan: a phone-width column, buttons sized to their label ------------------------- */
+.ui-console #scan-app { max-width: 620px; }
+.ui-console .scan-steps > li { padding: 18px 20px; gap: 10px; justify-items: start; }
+.ui-console .scan-steps > li > p, .ui-console .scan-steps > li > .field { justify-self: stretch; }
+.ui-console .st-head { justify-self: stretch; }
+.ui-console .st-head b { font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; }
+.ui-console .scan-steps .btn { min-height: 34px; height: 34px; padding: 0 16px; }
+.ui-console .scan-steps p.small { margin: 0; font-size: 12.5px; color: var(--ink-3); }
+.ui-console .code-box { font-family: var(--display); font-size: 34px; font-weight: 600;
+  letter-spacing: 0.28em; color: var(--ink); font-variant-numeric: tabular-nums;
+  padding: 10px 18px; background: var(--surface-2); border-radius: var(--r-ctl); }
+.ui-console .cam { justify-self: stretch; }
+.ui-console .cam video, .ui-console .cam img { width: 100%; max-width: none; aspect-ratio: 4 / 3;
+  border-radius: var(--r-ctl); background: var(--surface-2); object-fit: cover; }
+.ui-console .scan-steps .row { display: flex; gap: 8px; }
+.ui-console #result { justify-self: stretch; font-size: 13.5px; color: var(--ink-2); }
+.ui-console #result:empty { display: none; }
+.ui-console .cam { max-width: 360px; }
+.ui-console .code-box { font-size: 28px; padding: 8px 16px; }
