@@ -981,6 +981,6 @@ html.sheet-open { overflow: hidden; }
 .ui-console .page-head .pbs { align-self: flex-start; margin-top: 6px; }
 @media (max-width: 720px) { .ui-console .pbs-side { display: none; } }
 
-.pbs { gap: 6px; padding: 5px 10px; }
+.pbs { gap: 3px; padding: 5px 10px; }
 .pbs-text { line-height: 1; }
 .pbs-wordmark { display: block; height: 14px; width: auto; margin-top: 1px; }
