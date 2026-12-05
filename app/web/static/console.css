@@ -563,12 +563,12 @@ body.ui-console {
 .ui-console .filters { gap: 8px; align-items: center; }
 .ui-console .card-head .filters { width: 100%; margin-top: 6px; }
 .ui-console .card-head .filters .spinner { position: absolute; right: 20px; top: 18px; }
-.ui-console .filters label {
+.ui-console .filters label:has(> select) {
   position: relative; flex-direction: row; align-items: center; gap: 0; height: 30px; padding: 0 0 0 11px;
   border-radius: var(--r-ctl); background: var(--surface-2); box-shadow: inset 0 0 0 0.5px rgba(255,255,255,.08), inset 0 0.5px 0 rgba(255,255,255,.06);
   font-size: 13px; color: var(--ink-3); cursor: pointer; transition: background-color .15s var(--ease); }
-.ui-console .filters label:hover { background: var(--surface-3); }
-.ui-console .filters label:focus-within { box-shadow: 0 0 0 3px rgba(41,151,255,.35); }
+.ui-console .filters label:has(> select):hover { background: var(--surface-3); }
+.ui-console .filters label:has(> select):focus-within { box-shadow: 0 0 0 3px rgba(41,151,255,.35); }
 .ui-console .filters select { field-sizing: content; min-width: 3.5em; width: auto; height: 30px; margin: 0; padding: 0 28px 0 6px;
   border: 0; border-radius: var(--r-ctl); background-color: transparent; font-size: 13px; font-weight: 500; background-position: right 10px center; }
 .ui-console .filters select:focus { box-shadow: none; border: 0; }
@@ -737,3 +737,22 @@ body.ui-console {
 /* inside the shipment page the ledger is narrower: actor drops out, detail may wrap */
 .ui-console .cx-card .a-actor, .ui-console .cx-card th:nth-child(3) { display: none; }
 .ui-console .cx-card .a-detail { white-space: normal; min-width: 160px; }
+
+/* --- geofence probe: non-select fields keep the normal stacked label ------------------------- */
+.ui-console .probe .filters { align-items: flex-end; gap: 10px 12px; }
+.ui-console .probe .filters label:not(:has(> select)) { flex-direction: column; align-items: flex-start; }
+.ui-console .probe input[type="range"] { width: 160px; height: 30px; }
+.ui-console .probe-result { padding: 14px 16px; font-size: 13.5px; color: var(--ink-2); }
+
+/* --- sign in: a compact centred panel ---------------------------------------------------------- */
+.ui-console .signin { min-height: calc(100vh - 160px); display: grid; place-items: center; }
+.ui-console .signin-card { width: 100%; max-width: 380px; padding: 32px 32px 24px; }
+.ui-console .signin-head { text-align: center; margin-bottom: 24px; }
+.ui-console .signin-head .wordmark { display: inline-block; font-size: 15px; margin-bottom: 18px; }
+.ui-console .signin-head h1 { font-size: 26px; }
+.ui-console .signin-head p { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); line-height: 1.45; }
+.ui-console .signin .stack { gap: 14px; }
+.ui-console .signin input { height: 38px; font-size: 14px; }
+.ui-console .signin .btn.primary { height: 38px; justify-content: center; font-size: 14px; margin-top: 4px; }
+.ui-console .signin-foot { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--hair); text-align: center; font-size: 12px; color: var(--ink-3); }
+.ui-console ::placeholder { color: var(--ink-3); }
