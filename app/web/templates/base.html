@@ -1,42 +1,43 @@
 {% from "_macros.html" import icon %}<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}ColdProof{% endblock %}</title>
   <link rel="stylesheet" href="/static/app.css">
   <link rel="stylesheet" href="/static/console.css">
-  <script>
-    try { const t = localStorage.getItem("cp-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
-  </script>
   <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
   {% block head %}{% endblock %}
 </head>
 <body class="ui-console">
 <div class="shell">
   <aside class="side">
-    <div class="brand">
-      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
-        <rect width="26" height="26" rx="6" fill="var(--accent)"/>
-        <path d="M13 5v16M6.1 9l13.8 8M6.1 17l13.8-8" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
-      </svg>
-      <div>ColdProof<small>Cold-chain evidence</small></div>
-    </div>
+    <a class="brand" href="/" aria-label="ColdProof home">
+      <span class="wordmark">ColdProof</span>
+      <small>Cold-chain evidence</small>
+    </a>
     <nav class="nav" aria-label="Main">
+      <p class="nav-label">Overview</p>
       <a href="/" {% if active == 'dashboard' %}aria-current="page"{% endif %}>{{ icon('grid') }}<span>Dashboard</span></a>
       <a href="/shipments" {% if active == 'shipments' %}aria-current="page"{% endif %}>{{ icon('box') }}<span>Shipments</span></a>
       <a href="/lanes" {% if active == 'lanes' %}aria-current="page"{% endif %}>{{ icon('route') }}<span>Lanes</span></a>
+      <p class="nav-label">Evidence</p>
       <a href="/places" {% if active == 'places' %}aria-current="page"{% endif %}>{{ icon('pin') }}<span>Geofence</span></a>
       <a href="/audit" {% if active == 'audit' %}aria-current="page"{% endif %}>{{ icon('chain') }}<span>Audit ledger</span></a>
       <a href="/scan" {% if active == 'scan' %}aria-current="page"{% endif %}>{{ icon('camera') }}<span>Scan</span></a>
+      <p class="nav-label">Account</p>
       <a href="/outbox" {% if active == 'outbox' %}aria-current="page"{% endif %}>{{ icon('mail') }}<span>Mailbox</span></a>
       {% if me and me.party in ('exporter', 'admin') %}<a href="/billing" {% if active == 'billing' %}aria-current="page"{% endif %}>{{ icon('shield') }}<span>Billing</span></a>{% endif %}
-      {% if me %}<form method="post" action="/logout" class="nav-form"><button type="submit" class="nav-user" title="Sign out">{{ icon('user') }}<span>{{ me.party.title() }} · sign out</span></button></form>
-      {% else %}<a href="/login" {% if active == 'login' %}aria-current="page"{% endif %}>{{ icon('user') }}<span>Sign in</span></a>{% endif %}
+      {% if not me %}<a href="/login" {% if active == 'login' %}aria-current="page"{% endif %}>{{ icon('user') }}<span>Sign in</span></a>{% endif %}
     </nav>
     <div class="side-foot">
+      {% if me %}<form method="post" action="/logout" class="nav-form">
+        <button type="submit" class="side-user" title="Sign out">
+          <span class="avatar" aria-hidden="true">{{ me.party[:1]|upper }}</span>
+          <span class="who"><b>{{ me.party.title() }}</b><small>Sign out</small></span>
+        </button>
+      </form>{% endif %}
       <div class="env"><span class="dot"></span>Stripe sandbox{% if demo_mode() %} · demo mode{% endif %}</div>
-      <button class="theme-btn" type="button" id="theme-toggle">Theme: auto</button>
     </div>
   </aside>
   <main class="main">
