@@ -629,3 +629,11 @@ body.ui-console {
 .ui-console .outcomes { padding: 12px 20px; }
 .ui-console .card th:first-child, .ui-console .card td:first-child { padding-left: 20px; }
 .ui-console .card th:last-child, .ui-console .card td:last-child { padding-right: 20px; }
+
+/* Dashboard row: the Shipments card and the right-hand pair always end at the same line. */
+.ui-console .dash-row { align-items: stretch; }
+.ui-console .dash-row > .card { display: flex; flex-direction: column; }
+.ui-console .side-stack { grid-template-rows: 1fr 1fr; }
+.ui-console .side-stack > .card { display: flex; flex-direction: column; }
+.ui-console .side-stack .card-body { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.ui-console .side-stack .card-body > .chip { align-self: flex-start; }
