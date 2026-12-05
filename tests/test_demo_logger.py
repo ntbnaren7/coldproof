@@ -66,7 +66,9 @@ def test_a_live_logger_and_a_replay_never_mix(client, conn, fake, monkeypatch):
     as_user(client, "usr_admin")
     r = client.post("/ui/shipments/shp_demo/replay", data={"scenario": "case_a"},
                     follow_redirects=False)
-    assert "another logger is already paired" in r.headers["location"].replace("%20", " ")
+    loc = r.headers["location"].replace("%20", " ")
+    assert "Replay refused" in loc and ("already has logger readings" in loc
+                                        or "another logger is already paired" in loc)
 
 
 def test_off_outside_demo_mode(client, conn, fake, monkeypatch):
@@ -106,3 +108,28 @@ def test_a_staged_shipment_can_go_live_and_preflight_then_says_so(conn, fake, mo
     assert service.start_demo_logger(conn, exporter, "shp_t5_b")["device_id"] == "lgr-live-shp_t5_b"
     level, msg = preflight._run(conn)
     assert level == "FAIL" and "shp_t5_b was used for live scans" in msg
+
+
+def test_live_logger_keeps_recording_and_uploads_without_gaps(client, conn, fake, monkeypatch):
+    """Found live (2026-12-05): a live trip showed "no readings" and chain gaps, because the
+    demo logger's readings stayed on the server machine."""
+    import time as _time
+    from app.scans import service
+    demo_pages(monkeypatch)
+    to_deposit_paid(client, conn, fake)
+    as_user(client, "usr_exporter")
+    t0 = int(_time.time())
+    client.post("/ui/shipments/shp_demo/demo-logger")
+    rows = lambda: conn.execute("SELECT seq, type, temp_mc FROM readings WHERE shipment_id ="  # noqa: E731
+                                " 'shp_demo' ORDER BY seq").fetchall()
+    assert [r["seq"] for r in rows()] == [0]                        # uploaded from seq 0
+    monkeypatch.setattr(service.time, "time", lambda: t0 + 16 * 60)  # 16 minutes later
+    code = client.post("/scans/challenge", json={"shipment_id": "shp_demo",
+                                                 "kind": "dispatch"}).json()["code"]
+    env = client.post("/logger-sim/sign-challenge", json={"shipment_id": "shp_demo",
+                                                         "code": code}).json()
+    got = rows()
+    assert [r["seq"] for r in got] == list(range(len(got)))         # no holes
+    assert len(got) >= 4 and env["record"]["seq"] == len(got)        # 5-minute readings, then the code
+    temps = {r["temp_mc"] for r in got}
+    assert len(temps) > 1 and all(0 <= t <= 4000 for t in temps)     # in range, never flat

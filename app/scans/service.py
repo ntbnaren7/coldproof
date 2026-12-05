@@ -154,13 +154,41 @@ def logger_sim_sign(conn, user: dict, sid: str, code: str) -> dict:
     from logger_sim.device import Logger, LoggerError
     lg = Logger(dev["device_id"])
     try:
-        env = lg.sign_challenge(sid, code, int(time.time()))
+        now = int(time.time())
+        if dev["device_id"].startswith("lgr-live-"):          # the live demo logger keeps logging
+            _demo_record_and_upload(conn, lg, sid, now)
+            conn.commit()
+        env = lg.sign_challenge(sid, code, now)
     except LoggerError as e:
         raise ScanRejected(409, "logger_error", f"logger: {e}") from e
+    except ingest_mod.IngestError as e:
+        conn.rollback()
+        raise ScanRejected(e.status, "logger_upload", e.message) from e
     return env
 
 
 DEMO_START_MC = 2600        # the simulator's first reading, in range (same baseline as the replays)
+DEMO_INTERVAL_S = 300       # a reading every 5 minutes, as the logger is configured
+
+
+def _demo_temp(ts: int) -> int:
+    """A gentle in-range wander (2.48 to 2.72 C), so the trace is never flat."""
+    return DEMO_START_MC + ((ts // DEMO_INTERVAL_S) * 37) % 240 - 120
+
+
+def _demo_record_and_upload(conn, lg, sid: str, now: int) -> None:
+    """The live logger keeps recording: readings every 5 minutes since its last record, then
+    its whole chain so far is uploaded (exact duplicates are ignored by ingest)."""
+    envs = lg.envelopes(sid)
+    last = envs[-1]["record"]["ts"] if envs else None
+    if last is None:
+        lg.read(sid, _demo_temp(now), now)
+    else:
+        t = last + DEMO_INTERVAL_S
+        while t <= now:
+            lg.read(sid, _demo_temp(t), t)
+            t += DEMO_INTERVAL_S
+    ingest_mod.ingest(conn, sid, lg.device_id, lg.envelopes(sid))
 
 
 def start_demo_logger(conn, user: dict, sid: str) -> dict:
@@ -200,8 +228,7 @@ def start_demo_logger(conn, user: dict, sid: str) -> dict:
             ingest_mod.pair_device(conn, sid, dev, "core", actor=actor)
         if not lg.chain_path(sid).exists():
             lg.start(sid)
-        if not lg.envelopes(sid):
-            lg.read(sid, DEMO_START_MC, int(time.time()))
+        _demo_record_and_upload(conn, lg, sid, int(time.time()))
     except LoggerError as e:
         conn.rollback()
         raise ScanRejected(409, "logger_error", f"logger: {e}") from e
