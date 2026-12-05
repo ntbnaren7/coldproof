@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_assets.html" as assets %}
 {% from "_macros.html" import icon, result_chip %}
 {% block title %}Geofence · ColdProof{% endblock %}
 {% block head %}
@@ -28,8 +29,8 @@
     <div id="place-map" class="map tall" role="application" aria-label="Geofence map; tap to test a location"></div>
   </div>
 
-  <div class="grid" style="align-content:start">
-    <div class="card">
+  <div class="grid probe-col">
+    <div class="card probe-card">
       <div class="card-head"><div><h2>Test a scan location</h2><p>Read-only probe using the same decision code as a live scan. "Selected place" tests any footprint; "scan plan" shows what a real shipment would accept.</p></div></div>
       <div class="card-body probe">
         <div class="filters">
@@ -49,30 +50,33 @@
             </select></label>
           <label data-mode="shipment">AWB
             <input id="probe-awb" type="text" value="176-12345675" size="13" class="mono" autocomplete="off"></label>
-          <label>GPS accuracy <span id="acc-val" class="num">20 m</span>
-            <input id="probe-acc" type="range" min="5" max="150" value="20" step="5"></label>
         </div>
-        <div id="probe-result" class="probe-result" aria-live="polite">
-          <span class="muted">Tap the map to place a GPS fix.</span>
+        <label class="acc-row"><span>GPS accuracy</span>
+          <input id="probe-acc" type="range" min="5" max="150" value="20" step="5">
+          <span id="acc-val" class="num">20 m</span></label>
+        <div id="probe-result" class="probe-result is-empty" aria-live="polite">
+          <div class="probe-empty"><span class="pe-icon">{{ icon('pin', 18) }}</span>
+            <b>No GPS fix yet</b><span>Tap anywhere on the map to test that spot.</span></div>
         </div>
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-head"><div><h2>Why a faked GPS fix is not enough</h2><p>The geofence is one signal of many.</p></div></div>
-      <div class="card-body" style="font-size:13px">
-        <ol style="margin:0;padding-left:18px;display:grid;gap:6px">
-          <li><strong>Live trace, not a point.</strong> Several fixes over 5+ seconds; identical coordinates and accuracy (mock-location apps) are flagged.</li>
-          <li><strong>Fresh and self-consistent.</strong> Old traces replayed later fail; jumps beyond the reported accuracy are flagged.</li>
-          <li><strong>Physically possible.</strong> Time since the previous scan must cover the road distance.</li>
-          <li><strong>Network agrees.</strong> The network's country must match the place's country.</li>
-          <li><strong>The logger was there.</strong> A one-time server code is signed into the logger's own chain.</li>
-          <li><strong>The airline agrees.</strong> Handover and collection must match the airline's own acceptance and delivery events for the AWB.</li>
-          <li><strong>Simulation is locked.</strong> Simulated locations exist only on demo servers, only for admins, only on demo shipments, and are labelled. The database refuses them anywhere else.</li>
-        </ol>
-        <p class="muted" style="margin:10px 0 0">Any flag sends the shipment to manual review. No location signal can create a discount or a claim on its own.</p>
-      </div>
-    </div>
+  </div>
+</div>
+
+<div class="card section">
+  <div class="card-head"><div><h2>Why a faked GPS fix is not enough</h2><p>The geofence is one signal of many.</p></div></div>
+  <div class="card-body">
+    <ol class="safeguards">
+      <li><span class="sg-n num">1</span><b>Live trace, not a point</b><p>Several fixes over 5+ seconds; identical coordinates and accuracy (mock-location apps) are flagged.</p></li>
+      <li><span class="sg-n num">2</span><b>Fresh and self-consistent</b><p>Old traces replayed later fail; jumps beyond the reported accuracy are flagged.</p></li>
+      <li><span class="sg-n num">3</span><b>Physically possible</b><p>Time since the previous scan must cover the road distance.</p></li>
+      <li><span class="sg-n num">4</span><b>Network agrees</b><p>The network's country must match the place's country.</p></li>
+      <li><span class="sg-n num">5</span><b>The logger was there</b><p>A one-time server code is signed into the logger's own chain.</p></li>
+      <li><span class="sg-n num">6</span><b>The airline agrees</b><p>Handover and collection must match the airline's own acceptance and delivery events for the AWB.</p></li>
+      <li><span class="sg-n num">7</span><b>Simulation is locked</b><p>Simulated locations exist only on demo servers, only for admins, only on demo shipments, and are labelled. The database refuses them anywhere else.</p></li>
+      <li class="sg-note"><span class="sg-n">{{ icon('shield', 13) }}</span><b>Flags go to a person</b><p>Any flag sends the shipment to manual review. No location signal can create a discount or a claim on its own.</p></li>
+    </ol>
   </div>
 </div>
 
@@ -97,4 +101,4 @@
   </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/places.js" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/places.js?v={{ assets.v }}" defer></script>{% endblock %}

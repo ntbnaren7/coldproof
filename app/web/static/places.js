@@ -78,18 +78,28 @@
       .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
       .then(({ ok, j }) => {
         probeLayer.clearLayers();
-        if (!ok) { resEl.innerHTML = "<span class='chip crit'>Error</span> " + esc(JSON.stringify(j.detail || j)); return; }
+        resEl.classList.remove("is-empty");
+        if (!ok) { resEl.innerHTML = "<div class='pr-head'><span class='chip crit'>Error</span></div><p class='pr-reason'>" + esc(JSON.stringify(j.detail || j)) + "</p>"; return; }
         const t = tone[j.result];
         const color = { pass: cpToken("--good"), flag: cpToken("--warn"), fail: cpToken("--crit") }[j.result];
         L.circle(latlng, { radius: body.accuracy_m, color, weight: 2, fillColor: color, fillOpacity: 0.18 }).addTo(probeLayer);
         L.circleMarker(latlng, { radius: 4, color: cpToken("--surface"), weight: 2, fillColor: color, fillOpacity: 1 }).addTo(probeLayer);
+        const row = (k, v, cls) => "<div><dt>" + k + "</dt><dd class='" + cls + "'>" + v + "</dd></div>";
         resEl.innerHTML =
-          "<div class='big'><span class='chip " + t[0] + "'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'><path d='" + t[2] + "'/></svg>" + t[1] + "</span></div>" +
-          "<div style='margin-top:6px'>" + esc(j.reason) + "</div>" +
-          "<dl class='kv' style='margin-top:8px;font-size:12.5px'>" +
-          "<dt>Distance to footprint</dt><dd class='num'>" + (j.distance_m == null ? "—" : j.distance_m + " m") + "</dd>" +
-          "<dt>Expected places</dt><dd class='mono'>" + (j.expected_places.length ? j.expected_places.map(esc).join("<br>") : "none verified") + "</dd>" +
-          "<dt>Fix</dt><dd class='mono'>" + latlng.lat.toFixed(6) + ", " + latlng.lng.toFixed(6) + " ±" + body.accuracy_m + " m</dd></dl>";
+          "<div class='pr-head'><span class='chip " + t[0] + "'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'><path d='" + t[2] + "'/></svg>" + t[1] + "</span></div>" +
+          "<p class='pr-reason'>" + esc(j.reason) + "</p>" +
+          "<dl class='pr-rows'>" +
+          row("Distance to footprint", j.distance_m == null ? "—" : j.distance_m + " m", "num") +
+          row("Expected places", j.expected_places.length ? j.expected_places.map(esc).join("<br>") : "none verified", "mono") +
+          row("Fix", latlng.lat.toFixed(6) + ", " + latlng.lng.toFixed(6) + " ±" + body.accuracy_m + " m", "mono") +
+          "</dl>";
+      })
+      .catch((err) => {
+        probeLayer.clearLayers();
+        resEl.classList.remove("is-empty");
+        resEl.innerHTML = "<div class='pr-head'><span class='chip crit'>Error</span></div><p class='pr-reason'>" +
+          "The geofence check did not respond. Tap the map to try again.</p>";
+        console.error("geofence probe failed", err);
       });
   }
 

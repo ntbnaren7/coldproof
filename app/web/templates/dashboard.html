@@ -13,18 +13,18 @@
   </div>
 </div>
 
-<div class="grid g-4">
-  <div class="card stat"><div class="label">Shipments</div><div class="value num">{{ kpi.total }}</div>
+<div class="grid g-4 kpis">
+  <div class="card stat"><div class="label">{{ icon('box', 15) }}Shipments</div><div class="value num">{{ kpi.total }}</div>
     <div class="sub">{{ lanes | selectattr('shipments') | list | length }} of {{ lanes | length }} lanes active</div></div>
-  <div class="card stat"><div class="label">In transit</div><div class="value num">{{ kpi.in_transit }}</div>
-    <div class="sub">between dispatch and delivery scans</div></div>
-  <div class="card stat"><div class="label">Manual review</div><div class="value num">{{ kpi.review }}</div>
+  <div class="card stat transit"><div class="label">{{ icon('truck', 15) }}In transit</div><div class="value num">{{ kpi.in_transit }}</div>
+    <div class="sub">between dispatch and delivery</div></div>
+  <div class="card stat review"><div class="label">{{ icon('alert', 15) }}Manual review</div><div class="value num">{{ kpi.review }}</div>
     <div class="sub">a check failed: nothing billed</div></div>
-  <div class="card stat"><div class="label">Settled</div><div class="value num">{{ kpi.settled }}</div>
+  <div class="card stat settled"><div class="label">{{ icon('check', 15) }}Settled</div><div class="value num">{{ kpi.settled }}</div>
     <div class="sub">balance invoice paid</div></div>
 </div>
 
-<div class="grid g-main section">
+<div class="grid g-main section dash-row">
   <div class="card">
     <div class="card-head">
       <div><h2>Shipments</h2><p>Filter by trade lane or country. Only India-origin lanes take payments in this build.</p></div>
@@ -33,7 +33,7 @@
     <div id="shipments-table">{% include "partials/shipments_table.html" %}</div>
   </div>
 
-  <div class="grid" style="align-content:start">
+  <div class="grid side-stack">
     <div class="card">
       <div class="card-head"><h2>Ledger integrity</h2><a href="/audit">Open ledger</a></div>
       <div class="card-body">
@@ -42,7 +42,7 @@
         {% else %}
           <div class="chip crit">{{ icon('x') }}Chain broken at #{{ chain.bad_seq }}</div>
         {% endif %}
-        <dl class="kv" style="margin-top:12px">
+        <dl class="kv">
           <dt>Entries</dt><dd class="num">{{ chain.entries }}</dd>
           <dt>Head</dt><dd class="mono" title="{{ chain.head }}">{{ chain.head | short(16) }}…</dd>
         </dl>
@@ -51,9 +51,9 @@
     <div class="card">
       <div class="card-head"><h2>Geofence coverage</h2><a href="/places">Open map</a></div>
       <div class="card-body">
-        <div class="stat" style="padding:0"><div class="value num">{{ places.verified }}<span class="muted" style="font-size:15px"> / {{ places.total }}</span></div>
-          <div class="sub">places verified from a traceable source</div></div>
-        <p class="muted" style="margin:10px 0 0;font-size:12.5px">Unverified places are never used. A scan with no verified place is flagged for review.</p>
+        <div class="metric"><span class="num">{{ places.verified }}</span><span class="of num">of {{ places.total }}</span></div>
+        <p class="caption">places verified from a traceable source</p>
+        <p class="caption dim" title="A scan with no verified place is flagged for review.">Unverified places are never used.</p>
       </div>
     </div>
   </div>

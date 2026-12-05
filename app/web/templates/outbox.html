@@ -2,15 +2,18 @@
 {% block title %}Mailbox · ColdProof{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Mailbox</h1><p>Demo notifier (G11): every scan's logger chain head and photo hash, sent to exporter and importer at the same moment.</p></div></div>
-<div class="card">
+<div class="card mailbox">
   {% if msgs %}
-  <div class="table-wrap"><table>
-    <thead><tr><th>Time (UTC)</th><th>To</th><th>Subject</th><th>Body</th></tr></thead>
-    <tbody>{% for m in msgs %}
-      <tr><td class="num nowrap">{{ m.at.strftime('%Y-%m-%d %H:%M:%S') }}</td><td>{{ m.to_party }}<div class="muted small">{{ m.to_email }}</div></td>
-        <td>{{ m.subject }}</td><td><pre class="mail">{{ m.body }}</pre></td></tr>
-    {% endfor %}</tbody>
-  </table></div>
+  <ul class="mail-list">{% for m in msgs %}
+    <li><details>
+      <summary>
+        <span class="mail-who"><b>{{ m.to_party | capitalize }}</b><small>{{ m.to_email }}</small></span>
+        <span class="mail-subject"><b>{{ m.subject }}</b><small>{{ m.body.split('\n')[0] }}</small></span>
+        <time class="mail-time num" datetime="{{ m.at.isoformat() }}">{{ m.at.strftime('%d %b %Y, %H:%M') }} UTC</time>
+      </summary>
+      <pre class="mail">{{ m.body }}</pre>
+    </details></li>
+  {% endfor %}</ul>
   {% else %}<div class="empty"><strong>No messages yet</strong>They appear when a scan is recorded.</div>{% endif %}
 </div>
 {% endblock %}

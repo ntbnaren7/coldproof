@@ -15,7 +15,7 @@
     </select></label>
   <label>State
     <select name="state"><option value="">All</option>
-      {% for st in filters.states %}<option value="{{ st }}" {% if sel.state == st %}selected{% endif %}>{{ st.replace('_', ' ').title() }}</option>{% endfor %}
+      {% for st in filters.states %}<option value="{{ st }}" {% if sel.state == st %}selected{% endif %}>{{ st.replace('_', ' ') | capitalize }}</option>{% endfor %}
     </select></label>
   <span id="filter-spinner" class="spinner">Loading…</span>
 </form>

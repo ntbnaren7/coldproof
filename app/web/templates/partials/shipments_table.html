@@ -1,26 +1,34 @@
 {% from "_macros.html" import state_chip, lane_label, country %}
 {% if shipments %}{% set o = outcomes(shipments) %}
-<p class="outcomes" aria-live="polite">{% if o.capped %}Latest {% endif %}<b class="num">{{ o.total }}</b> shipment{{ 's' if o.total != 1 }} · <b class="num">{{ o.verified }}</b> evidence verified · <b class="num">{{ o.review }}</b> in manual review · <b class="num">{{ o.adjusted }}</b> priced down{% if o.discount_minor and o.currency %} (<span class="num">{{ o.discount_minor | money(o.currency) }}</span> in total){% endif %} · <b class="num">{{ o.claims_open }}</b> airline claim{{ 's' if o.claims_open != 1 }} open, <b class="num">{{ o.claims_sent }}</b> sent</p>
+<div class="outcomes" aria-live="polite">
+  <div class="oc"><b class="num">{{ o.total }}</b><span>{% if o.capped %}latest {% endif %}shipment{{ 's' if o.total != 1 }}</span></div>
+  <div class="oc"><b class="num">{{ o.verified }}</b><span>evidence verified</span></div>
+  <div class="oc{% if o.review %} warn{% endif %}"><b class="num">{{ o.review }}</b><span>in manual review</span></div>
+  <div class="oc"><b class="num">{{ o.adjusted }}</b><span>priced down{% if o.discount_minor and o.currency %}<small> (<span class="num">{{ o.discount_minor | money(o.currency) }}</span> in total)</small>{% endif %}</span></div>
+  <div class="oc"><b class="num">{{ o.claims_open }}</b><span>airline claim{{ 's' if o.claims_open != 1 }} open</span></div>
+  <div class="oc"><b class="num">{{ o.claims_sent }}</b><span>claim{{ 's' if o.claims_sent != 1 }} sent</span></div>
+</div>
 <div class="table-wrap">
 <table>
   <thead><tr>
-    <th>Shipment</th><th>Lane</th><th>Exporter → Importer</th><th class="r">Goods value</th><th>Evidence</th><th class="r">Adjustment</th><th>State</th>
+    <th>Shipment</th><th>Lane</th><th>Exporter → Importer</th><th class="r c-fit">Goods value</th><th class="r c-fit c-adj">Adjustment</th><th class="c-fit c-gap">Evidence</th><th class="c-fit">State</th>
   </tr></thead>
   <tbody>
   {% for s in shipments %}
     <tr>
-      <td class="nowrap"><a class="mono" href="/shipments/{{ s.id }}">{{ s.id }}</a>
-        {% if s.is_demo %}<span class="chip" title="Demo shipment: simulated locations allowed for admins">Demo</span>{% endif %}</td>
-      <td>{% if s.origin_iata %}{{ lane_label(s.origin_iata, s.dest_iata) }}
-          <div class="muted" style="font-size:12px">{{ product_names.get(s.product, s.product) }}</div>
+      <td class="nowrap"><div class="st2"><a class="mono" href="/shipments/{{ s.id }}">{{ s.id }}</a>
+        {% if s.is_demo %}<small title="Demo shipment: simulated locations allowed for admins">Demo shipment</small>{% endif %}</div></td>
+      <td class="nowrap">{% if s.origin_iata %}<div class="st2"><span class="lane-pair">{{ s.origin_iata }}<i>→</i>{{ s.dest_iata }}</span>
+          <small>{{ product_names.get(s.product, s.product) }}</small></div>
           {% else %}<span class="muted">—</span>{% endif %}</td>
-      <td>{{ s.exporter_name }} {% if s.origin_country %}{{ country(s.origin_country) }}{% endif %}
-          <div class="muted" style="font-size:12px">→ {{ s.importer_name }} {% if s.dest_country %}{{ country(s.dest_country) }}{% endif %}</div></td>
+      <td class="parties"><div class="st2">
+          <span>{{ s.exporter_name }}{% if s.origin_country %} {{ country(s.origin_country) }}{% endif %}</span>
+          <small>to {{ s.importer_name }}{% if s.dest_country %} {{ country(s.dest_country) }}{% endif %}</small></div></td>
       <td class="r num nowrap">{{ s.goods_value_minor | money(s.currency) }}</td>
-      <td class="nowrap">{% if s.verdict == 'pass' %}<span class="chip good">Verified</span>{% elif s.verdict == 'fail' %}<span class="chip crit">Failed check</span>{% elif s.verdict %}<span class="chip warn">Review</span>{% else %}<span class="muted">—</span>{% endif %}
-          {% if s.claims_open %}<div class="muted" style="font-size:12px">{{ s.claims_open }} claim open</div>{% elif s.claims_sent %}<div class="muted" style="font-size:12px">claim sent</div>{% endif %}</td>
-      <td class="r num nowrap">{% if s.discount_minor %}− {{ s.discount_minor | money(s.currency) }}{% elif s.discount_minor == 0 %}<span class="muted">none</span>{% else %}<span class="muted">—</span>{% endif %}</td>
-      <td>{{ state_chip(s.state) }}</td>
+      <td class="r num nowrap c-adj">{% if s.discount_minor %}− {{ s.discount_minor | money(s.currency) }}{% elif s.discount_minor == 0 %}<span class="muted">none</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="nowrap c-gap"><div class="st2 st2-chip">{% if s.verdict == 'pass' %}<span class="chip good">Verified</span>{% elif s.verdict == 'fail' %}<span class="chip crit">Failed check</span>{% elif s.verdict %}<span class="chip warn">Review</span>{% else %}<span class="muted">—</span>{% endif %}
+          {% if s.claims_open %}<small>{{ s.claims_open }} claim open</small>{% elif s.claims_sent %}<small>claim sent</small>{% endif %}</div></td>
+      <td class="nowrap">{{ state_chip(s.state) }}</td>
     </tr>
   {% endfor %}
   </tbody>
