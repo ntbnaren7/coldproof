@@ -835,3 +835,15 @@ body.ui-console {
 .ui-console .probe-result.is-empty { padding: 22px 16px; }
 .ui-console .probe-empty .pe-icon { width: 34px; height: 34px; margin-bottom: 6px; }
 .ui-console .pr-reason::first-letter { text-transform: uppercase; }
+
+/* --- shipments table: airy two-line cells ------------------------------------------------------ */
+.ui-console .shipments-table td, .ui-console #shipments-table td { padding-top: 14px; padding-bottom: 14px; vertical-align: middle; }
+.ui-console .st2 { display: flex; flex-direction: column; gap: 3px; line-height: 1.3; }
+.ui-console .st2 > small { font-size: 12px; color: var(--ink-3); }
+.ui-console .st2-chip { align-items: flex-start; }
+.ui-console .st2 a.mono { font-size: 13px; font-weight: 500; }
+.ui-console .lane-pair { font-weight: 600; font-size: 13.5px; letter-spacing: 0.01em; color: var(--ink); }
+.ui-console .lane-pair i { font-style: normal; color: var(--ink-3); margin: 0 6px; font-weight: 400; }
+.ui-console td.parties { min-width: 220px; }
+.ui-console td.parties .st2 > span { color: var(--ink); }
+.ui-console td.parties .code-pill { margin-left: 4px; font-size: 10.5px; letter-spacing: 0.04em; }
