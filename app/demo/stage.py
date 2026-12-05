@@ -33,6 +33,13 @@ def is_staged_replay(sid: str) -> bool:
     """A staged shipment kept for a replay (its replay brings its own logger)."""
     import re
     return re.fullmatch(r"shp_[a-z0-9]+_(" + "|".join(STAGED) + ")", sid or "") is not None
+
+
+def live_twin(sid: str) -> str | None:
+    """The same run's live shipment (shp_<tag>_a) for a staged replay shipment, else None."""
+    import re
+    m = re.fullmatch(r"(shp_[a-z0-9]+)_(" + "|".join(STAGED) + ")", sid or "")
+    return f"{m.group(1)}_a" if m else None
 SCENARIO = {"a": "case_a", "a_backup": "case_a", "b": "case_b", "tamper": "tampered",
             "forged": "forged_handover"}
 

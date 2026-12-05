@@ -101,7 +101,7 @@
     {% else %}{{ waiting('importer', 'pay the deposit') }}{% endif %}
   {% elif s.state in ('DEPOSIT_PAID', 'IN_EXPORTER_LEG', 'IN_CARRIER_LEG', 'IN_IMPORTER_LEG') %}
     {% set nk = {'DEPOSIT_PAID': ('dispatch', 'exporter'), 'IN_EXPORTER_LEG': ('handover', 'forwarder'), 'IN_CARRIER_LEG': ('collection', 'importer'), 'IN_IMPORTER_LEG': ('delivery', 'importer')}[s.state] %}
-    {% if s.state == 'DEPOSIT_PAID' and not logger_paired and not staged_replay and s.is_demo and demo_mode() and (my_side == 'exporter' or is_admin) %}<div class="cx-next-body"><p>No logger is paired yet. In the demo, the script logger stands in for the physical one: start it, then make the <b>dispatch</b> scan.</p>
+    {% if s.state == 'DEPOSIT_PAID' and not logger_paired and s.is_demo and demo_mode() and (my_side == 'exporter' or is_admin) %}<div class="cx-next-body"><p>No logger is paired yet. In the demo, the script logger stands in for the physical one: start it, then make the <b>dispatch</b> scan.{% if staged_replay %} <b>This shipment is staged for a demo replay:</b> once its live logger starts, the replay will no longer run here, and preflight will ask you to stage again.{% endif %}</p>
       <form method="post" action="/ui/shipments/{{ s.id }}/demo-logger"><button class="cx-btn primary" type="submit">Start the demo logger</button></form></div>
     {% elif my_side == nk[1] %}<div class="cx-next-body"><p>Make the <b>{{ nk[0] }}</b> scan on your phone at the verified place. It takes a photo, a one-time code signed by the logger, and your location.</p><a class="cx-btn primary" href="/scan/{{ s.id }}">{{ icon('camera') }} Open scanner</a></div>
     {% else %}{{ waiting(nk[1], 'make the ' ~ nk[0] ~ ' scan') }}{% endif %}

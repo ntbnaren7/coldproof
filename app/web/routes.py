@@ -266,6 +266,7 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
                   entries=entries, expected=expected, main_path=MAIN_PATH, report=report,
                   devices=devices, readings_total=sum(d["readings"] for d in devices),
                   staged_replay=__import__("app.demo.stage", fromlist=["x"]).is_staged_replay(sid),
+                  live_twin=__import__("app.demo.stage", fromlist=["x"]).live_twin(sid),
                   logger_paired=conn.execute("SELECT 1 FROM shipment_devices WHERE shipment_id"
                                              " = %s LIMIT 1", (sid,)).fetchone() is not None,
                   range_mC=terms.get("range_mC"), checks=CHECKS, latest_verification=latest,

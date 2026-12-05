@@ -181,10 +181,6 @@ def start_demo_logger(conn, user: dict, sid: str) -> dict:
         raise ScanRejected(403, "not_allowed", "only the shipment's exporter can start its logger")
     if conn.execute("SELECT 1 FROM checkpoints WHERE shipment_id = %s LIMIT 1", (sid,)).fetchone():
         raise ScanRejected(409, "already_scanned", "this shipment already has scans")
-    from app.demo.stage import is_staged_replay
-    if is_staged_replay(sid):
-        raise ScanRejected(409, "staged_replay", "this staged shipment is kept for its replay; "
-                           "scan live on a new shipment instead")
     dev = f"lgr-live-{sid}"[:64]
     paired = {r["device_id"] for r in conn.execute(
         "SELECT device_id FROM shipment_devices WHERE shipment_id = %s", (sid,))}

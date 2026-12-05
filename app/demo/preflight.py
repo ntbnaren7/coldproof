@@ -131,6 +131,12 @@ def _run(conn) -> Result:
         "SELECT id, state, archived_at FROM shipments WHERE id = ANY(%s)",
         ([f"shp_{tag}_{k}" for k in RUN],))}
     problems, warns = [], []
+    live = {r["shipment_id"] for r in conn.execute(
+        "SELECT shipment_id FROM shipment_devices WHERE shipment_id = ANY(%s)",
+        ([f"shp_{tag}_{k}" for k in RUN if k != "a"],))}
+    for sid in sorted(live):
+        problems.append(f"{sid} was used for live scans, so its replay will refuse "
+                        "(stage again)")
     for k, want in RUN.items():
         r = got.get(f"shp_{tag}_{k}")
         if r is None or r["archived_at"] is not None:

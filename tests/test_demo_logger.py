@@ -84,3 +84,25 @@ def test_staged_replay_shipments_keep_their_replay(conn):
     assert all(is_staged_replay(f"shp_run2_{k}") for k in ("a_backup", "b", "tamper", "forged"))
     assert not is_staged_replay("shp_run2_a") and not is_staged_replay("shp_demo")
     assert not is_staged_replay("shp_3f9a0c1d2e4b5a69")      # a shipment from the New button
+
+
+def test_staged_shipment_points_to_its_live_twin():
+    from app.demo.stage import live_twin
+    assert live_twin("shp_run2_b") == live_twin("shp_run2_forged") == "shp_run2_a"
+    assert live_twin("shp_run2_a") is None and live_twin("shp_demo") is None
+
+
+def test_a_staged_shipment_can_go_live_and_preflight_then_says_so(conn, fake, monkeypatch):
+    """Asked for live (2026-12-05): live scans on a staged shipment, with a clear warning."""
+    from app.demo import preflight, stage
+    from app.scans import service
+    monkeypatch.setattr(stage, "client_for_exporter", lambda conn, eid: fake)
+    stage.stage(conn, "t5")
+    conn.execute("UPDATE shipments SET state = 'DEPOSIT_PAID' WHERE id LIKE 'shp_t5_%'"
+                 " AND id <> 'shp_t5_a'")
+    conn.commit()
+    assert preflight._run(conn)[0] == "PASS"
+    exporter = conn.execute("SELECT * FROM users WHERE id = 'usr_exporter'").fetchone()
+    assert service.start_demo_logger(conn, exporter, "shp_t5_b")["device_id"] == "lgr-live-shp_t5_b"
+    level, msg = preflight._run(conn)
+    assert level == "FAIL" and "shp_t5_b was used for live scans" in msg
