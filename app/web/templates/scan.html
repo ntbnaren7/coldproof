@@ -6,7 +6,7 @@
 <div class="page-head"><div><h1>{{ kinds[0].title() if kinds else 'No scan due' }} scan</h1>
   <p>Signed in as {{ me.email }} ({{ me.party }}). Time comes from the server, never this phone.</p></div>{{ state_chip(s.state) }}</div>
 {% if not kinds %}
-<div class="card"><div class="empty"><strong>No scan due for you</strong>This shipment is in {{ s.state.replace('_',' ').title() }}.</div></div>
+<div class="card"><div class="empty"><strong>No scan due for you</strong>This shipment is in {{ s.state.replace('_',' ') | lower }}.</div></div>
 {% else %}
 {% set kind = kinds[0] %}
 <div class="card" id="scan-app" data-shipment="{{ s.id }}" data-kind="{{ kind }}" data-user="{{ me.id }}"

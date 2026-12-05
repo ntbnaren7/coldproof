@@ -29,7 +29,7 @@
   'IN_EXPORTER_LEG': 'info', 'IN_CARRIER_LEG': 'info', 'IN_IMPORTER_LEG': 'info',
   'DELIVERED': 'info', 'VERIFIED': 'info', 'IN_REVIEW_WINDOW': 'info'}.get(state, '') -%}
 {%- set ic = {'warn': 'alert', 'crit': 'x', 'good': 'check', 'info': 'truck'}.get(tone, 'clock') -%}
-<span class="chip {{ tone }}">{{ icon(ic) }}{{ state.replace('_', ' ').title() }}</span>
+<span class="chip {{ tone }}">{{ icon(ic) }}{{ state.replace('_', ' ') | capitalize }}</span>
 {%- endmacro %}
 
 {% macro result_chip(result, label=None) -%}

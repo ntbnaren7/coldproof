@@ -1,18 +1,17 @@
 {% for e in entries %}
 <tr>
-  <td class="r num mono">{{ e.seq }}</td>
-  <td class="num nowrap">{{ e.at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
-  <td class="mono">{{ e.actor }}</td>
+  <td class="r num a-seq">{{ e.seq }}</td>
+  <td class="num nowrap a-time">{{ e.at.strftime('%d %b %Y, %H:%M:%S') }}</td>
+  <td class="mono a-actor">{{ e.actor }}</td>
   <td class="mono nowrap">{{ e.action }}</td>
-  <td style="font-size:12.5px">
+  <td class="a-detail">
     {% set p = e.payload_json %}
-    {% if p.get('from') and p.get('to') %}{{ p['from'].replace('_',' ').title() }} → {{ p['to'].replace('_',' ').title() }}
+    {% if p.get('from') and p.get('to') %}{{ p['from'].replace('_',' ') | capitalize }} → {{ p['to'].replace('_',' ') | capitalize }}
     {% elif p.get('reason') %}<span class="muted">{{ p['reason'] }}</span>
     {% elif e.shipment_id %}<a class="mono" href="/shipments/{{ e.shipment_id }}">{{ e.shipment_id }}</a>
     {% else %}<span class="muted">—</span>{% endif %}
   </td>
-  <td class="mono"><span title="hash {{ e.hash }}&#10;prev {{ e.prev_hash }}">{{ e.hash | short(10) }}</span>
-    <span class="hash-link">← {{ e.prev_hash | short(6) }}</span></td>
+  <td class="mono a-hash"><span title="hash {{ e.hash }}&#10;prev {{ e.prev_hash }}">{{ e.hash | short(10) }}</span><span class="hash-link">← {{ e.prev_hash | short(6) }}</span></td>
 </tr>
 {% endfor %}
 {% if paginate and entries | length == 50 %}

@@ -52,7 +52,7 @@
     </div>
   </div>
   <div class="cx-hero-side">
-    <span class="cx-badge {{ tone }}">{{ s.state.replace('_', ' ').title() }}</span>
+    <span class="cx-badge {{ tone }}">{{ s.state.replace('_', ' ') | capitalize }}</span>
     {% if s.is_demo %}<span class="cx-tag">{{ icon('shield', 12) }}Demo shipment</span>{% endif %}
     {% if replayed %}<span class="cx-tag warn">{{ icon('clock', 12) }}Demo replay</span>{% endif %}{% if s.archived_at %}<span class="cx-tag">{{ icon('box', 12) }}Archived demo run ({{ s.archived_at.strftime('%d %b') }})</span>{% endif %}
   </div>
@@ -134,14 +134,14 @@
       <div class="cx-stop {{ 'done' if c else '' }}">
         <span class="cx-stop-dot">{% if c %}{{ icon('check', 12) }}{% endif %}</span>
         <div class="cx-stop-text"><b>{{ kind.title() }}</b><small>{{ place }}</small>
-          {% if c %}<small class="mono">{{ c.server_received_at.strftime('%d %b %H:%M') }} UTC</small>{% endif %}</div>
+          {% if c %}<small class="cx-time num">{{ c.server_received_at.strftime('%d %b, %H:%M') }} UTC</small>{% endif %}</div>
       </div>
       {% if leg %}{% set l = legs.get(leg) %}
       <div class="cx-leg {{ 'hot' if l and l.mdm else '' }}">
         <div class="cx-leg-bar"></div>
         <div class="cx-leg-text"><b>{{ legname }}</b>
           <small>Risk: {{ (bearer.get(leg) or '—') | title }}</small>
-          {% if l %}<small class="{{ 'cx-warn-ink' if l.mdm else 'cx-good-ink' }}">{% if l.mdm %}{{ l.counted_minutes }} min out of range · peak {{ l.peak_mC | celsius }}{% else %}Within range{% endif %}</small>{% endif %}
+          {% if l %}<small class="{{ 'cx-warn-ink' if l.mdm else 'cx-good-ink' }}">{% if l.mdm %}{{ l.counted_minutes }} min out of range</small><small class="cx-warn-ink">peak {{ l.peak_mC | celsius }}{% else %}Within range{% endif %}</small>{% endif %}
         </div>
       </div>
       {% endif %}
@@ -293,7 +293,7 @@
       <li class="cx-scan">
         <div class="cx-scan-head"><b>{{ c.kind.title() }}</b><span class="cx-muted">by the {{ c.party }}</span>
           {% if c.replay %}<span class="cx-pill warn">replay</span>{% endif %}{% if c.location_source == 'simulated' %}<span class="cx-pill info">simulated location</span>{% endif %}
-          <span class="cx-scan-time mono">{{ c.server_received_at.strftime('%d %b %Y, %H:%M:%S') }} UTC</span></div>
+          <span class="cx-scan-time num">{{ c.server_received_at.strftime('%d %b %Y, %H:%M:%S') }} UTC</span></div>
         <div class="cx-scan-checks">
           <span>Place {% if c.geofence_json %}{{ result_chip(c.geofence_json.result) }} <small class="cx-muted">{{ c.geofence_json.distance_m }} m</small>{% else %}—{% endif %}</span>
           <span>Location integrity {% if c.integrity_json %}{{ result_chip(c.integrity_json.result) }}{% else %}—{% endif %}</span>

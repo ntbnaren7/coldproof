@@ -87,7 +87,7 @@
     <ol class="cx-scanlist">{% for sc in scans %}{% set c = sc.c %}
       <li class="cx-scan">
         <div class="cx-scan-head"><b>{{ c.kind.title() }}</b>{% if c.replay %}<span class="cx-pill warn">replay</span>{% endif %}{% if c.location_source == 'simulated' %}<span class="cx-pill info">simulated location</span>{% endif %}
-          <span class="cx-scan-time mono">{{ c.server_received_at.strftime('%d %b %Y, %H:%M:%S') }} UTC</span></div>
+          <span class="cx-scan-time num">{{ c.server_received_at.strftime('%d %b %Y, %H:%M:%S') }} UTC</span></div>
         <div class="cx-scan-checks">
           <span>Place {% if c.geofence_json %}{{ result_chip(c.geofence_json.result) }}{% else %}—{% endif %}</span>
           {% if c.awb_number and c.kind == 'handover' %}<span>Air waybill <span class="mono">{{ c.awb_number }}</span></span>{% endif %}
