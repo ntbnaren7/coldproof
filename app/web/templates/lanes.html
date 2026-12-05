@@ -56,7 +56,7 @@
     {% for l in lanes %}
     <tr>
       <td>{{ lane_label(l.origin_iata, l.dest_iata) }}<div class="muted" style="font-size:12px">{{ l.origin_city }} → {{ l.dest_city }}</div></td>
-      <td>{{ product_names.get(l.product, l.product) }}</td>
+      <td class="nowrap">{{ product_names.get(l.product, l.product) }}</td>
       <td class="nowrap">{{ country(l.origin_country) }} → {{ country(l.dest_country) }}</td>
       <td>{% if l.operators_json %}{% for o in l.operators_json %}<div><strong>{{ o.airline }}</strong> <span class="mono muted">{{ o.flights | join(', ') }}</span></div>{% endfor %}
           {% else %}<span class="muted">—</span>{% endif %}</td>
