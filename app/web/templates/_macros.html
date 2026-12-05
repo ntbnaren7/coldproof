@@ -57,8 +57,8 @@
 
 {# "Powered by Stripe" badge: Stripe's current mark (the slanted white block) on Stripe purple. #}
 {% macro powered_by_stripe(cls='') -%}
-<a class="pbs {{ cls }}" href="https://stripe.com" target="_blank" rel="noopener noreferrer" aria-label="Powered by Stripe">
+<span class="pbs {{ cls }}" role="img" aria-label="Powered by Stripe">
   <span class="pbs-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="11" height="11"><path fill="#fff" d="M4 8.6 20 4.6v10.8L4 19.4z"/></svg></span>
   <span class="pbs-text">Powered by <b>Stripe</b></span>
-</a>
+</span>
 {%- endmacro %}
