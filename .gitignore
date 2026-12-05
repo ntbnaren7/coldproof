@@ -9,3 +9,4 @@ logger_sim/state/
 uploads/
 .env.bak
 data/
+.env.before-fix

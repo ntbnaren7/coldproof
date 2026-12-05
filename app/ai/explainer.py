@@ -103,7 +103,7 @@ def sheet(facts: dict, terms: dict) -> list[str]:
         lines.append("No price adjustment: nothing counted on the legs the exporter bears.")
     lines.append(f"Under the agreed rules: goods value {_money(facts['goods_value_minor'], cur)}; "
                  f"deposit paid {_money(facts['deposit_minor'], cur)}; balance due "
-                 f"{_money(facts['balance_due_minor'], cur)} (before any change the two parties "
+                 f"{_money(facts['balance_due_minor'], cur)} (before any change both parties "
                  "agree later, which the invoice shows).")
     if facts.get("needs_manual_review"):
         lines.append("This settlement needs a person to review it: "

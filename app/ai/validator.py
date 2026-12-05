@@ -140,6 +140,8 @@ def check(draft: dict, docs: dict[str, str], *, lane_product: str, goods_minor: 
 
     def settle(key: str, value: Any, cite: Any, support, default=None) -> None:
         """support(value, quote) -> None if the quote backs the value, else a reason."""
+        if isinstance(cite, dict) and not str(cite.get("quote") or "").strip():
+            cite = None                       # empty quote = "not in the documents"
         if value is None:
             if default is not None:
                 fields[key] = Field(key, "default", default,

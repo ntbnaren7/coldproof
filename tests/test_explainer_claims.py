@@ -345,4 +345,12 @@ def test_lapsed_claim_shows_no_actions(client, conn, fake, lg):
 
 def test_facts_sheet_says_balance_is_before_later_agreed_changes(client, conn, fake, lg):
     delivered(client, conn, fake, lg, "case_a")
-    assert "before any change the two parties agree later" in sheet_text(conn)
+    assert "before any change both parties agree later" in sheet_text(conn)
+
+
+def test_a_faithful_copy_of_the_sheet_passes_the_numbers_check(client, conn, fake, lg):
+    """Found in the first live run (2026-12-05): the sheet said "the two parties", the model
+    copied it, and the check (rightly strict on numbers in words) failed every explanation."""
+    delivered(client, conn, fake, lg, "case_a")
+    text = sheet_text(conn)
+    assert numbers_check.unknown(text, text) == []     # the sheet passes its own check

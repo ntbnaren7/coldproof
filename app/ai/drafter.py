@@ -17,7 +17,7 @@ from app.ai import gateway, validator
 from app.canonical import canonical_hash
 from app.ids import new_id
 
-PROMPT_VERSION = "terms-drafter-1"
+PROMPT_VERSION = "terms-drafter-2"     # 2: empty cite instead of null (API union limit)
 MAX_DOCS = 5
 MAX_BYTES = 2_000_000
 MAX_TEXT = 60_000
@@ -36,8 +36,8 @@ Rules:
 - Every value must be backed by a citation: `doc` is the document's filename and `quote` is \
 text copied character for character from that document (one short phrase or sentence that \
 contains the numbers or words you used). Never paraphrase inside a quote.
-- If the documents do not state a value, set it to null with cite null. Do not guess and do \
-not fill in typical values.
+- If the documents do not state a value, set it to null and give its cite an empty doc and an \
+empty quote. Do not guess and do not fill in typical values.
 - If documents disagree about a value (for example 0-2 C in one and up to 4 C in another), \
 set it to null and add a question that names both statements and their documents. Never pick \
 one.
@@ -46,14 +46,16 @@ decimal), set unit_in_doc to "F", and quote the Fahrenheit text.
 - Incoterm: only the code and named place written in the documents.
 - Percentages as numbers (30 for 30%). Money as a number plus the ISO currency code.
 - tiers: only if the documents state a schedule of price reductions by degree-minutes outside \
-the range; otherwise an empty list with tiers_cite null. Start the list with \
+the range; otherwise an empty list and a tiers_cite with an empty doc and quote. Start the list with \
 {from_degree_minutes: 0, pct: 0} unless the documents set a reduction from zero.
 - questions: anything the exporter must decide that the documents leave open or that \
 conflicts."""
 
-_CITE = {"anyOf": [{"type": "null"}, {
-    "type": "object", "additionalProperties": False, "required": ["doc", "quote"],
-    "properties": {"doc": {"type": "string"}, "quote": {"type": "string"}}}]}
+# Always an object: an empty quote means "not in the documents". (A nullable cite on every field
+# took the schema past the API's limit of 16 union-typed parameters; the validator reads an
+# empty quote exactly as it read null.)
+_CITE = {"type": "object", "additionalProperties": False, "required": ["doc", "quote"],
+         "properties": {"doc": {"type": "string"}, "quote": {"type": "string"}}}
 _NUM = {"anyOf": [{"type": "number"}, {"type": "null"}]}
 _STR = {"anyOf": [{"type": "string"}, {"type": "null"}]}
 SCHEMA: dict[str, Any] = {

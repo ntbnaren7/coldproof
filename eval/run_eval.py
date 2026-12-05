@@ -51,9 +51,10 @@ def run_case(case: str) -> dict:
                              reason="schema: " + "; ".join(problems[:3]) if problems else None,
                              model="stand-in (saved responses)")
     else:
-        res = gateway.call(None, purpose="terms_draft_eval",
+        res = gateway.call(None, purpose="terms_draft",       # same model + effort as the app
                            prompt_version=drafter.PROMPT_VERSION, system=drafter.SYSTEM,
-                           user=drafter.user_message(rows), schema=drafter.SCHEMA)
+                           user=drafter.user_message(rows), schema=drafter.SCHEMA,
+                           effort="high")
     secs = round(time.monotonic() - t0, 1)
     if not res.ok:
         return {"case": case, "ok": False, "reason": res.reason, "seconds": secs}
@@ -66,6 +67,7 @@ def run_case(case: str) -> dict:
     cites = [v.get("cite") for v in res.data.values() if isinstance(v, dict) and v.get("cite")]
     if res.data.get("tiers_cite"):
         cites.append(res.data["tiers_cite"])
+    cites = [x for x in cites if str(x.get("quote") or "").strip()]   # empty = "not stated"
     verbatim = sum(1 for x in cites if x["doc"] in norm_docs and
                    validator.norm(x["quote"]) in norm_docs[x["doc"]])
     qs = " ".join(res.data.get("questions") or []).lower()      # the model's own questions

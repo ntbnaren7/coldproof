@@ -48,8 +48,8 @@ def good_draft(**over):
         "goods_value": {"amount": 8000, "currency": "USD", "cite": cite("po.txt",
                                                                         "Total USD 8,000.00")},
         "deposit_pct": {"value": 30, "cite": cite("po.txt", "30% advance")},
-        "cap_pct": {"value": None, "cite": None},
-        "tiers": [], "tiers_cite": None,
+        "cap_pct": {"value": None, "cite": {"doc": "", "quote": ""}},
+        "tiers": [], "tiers_cite": {"doc": "", "quote": ""},
         "questions": ["The documents do not say who bears gaps in the log."],
         "ignored_instructions": [],
     }
@@ -483,7 +483,7 @@ def test_quote_straddling_an_injected_sentence_is_rejected():
 
 def test_rejected_deposit_does_not_break_the_page(client, conn, model):
     model(good_draft(deposit_pct={"value": 30, "cite": cite("po.txt", "thirty percent")},
-                     tolerance_min={"value": 15, "cite": None}))
+                     tolerance_min={"value": 15, "cite": {"doc": "", "quote": ""}}))
     upload(client)
     upload(client, "spec.txt", SPEC)
     client.post("/shipments/shp_demo/terms/draft")
@@ -536,3 +536,24 @@ def test_outsiders_are_refused_before_any_parsing(client, conn):
     as_user(client, "usr_importer")
     r = client.post("/shipments/shp_demo/documents", files={"file": ("x.pdf", b"not a pdf")})
     assert r.status_code == 403
+
+
+def test_schema_fits_the_api_union_limit():
+    """Found in the first live run (2026-12-05): the API refuses a schema with more than 16
+    union-typed (nullable / anyOf) parameters, which the fake model never checked."""
+    def unions(node):
+        if isinstance(node, dict):
+            here = 1 if ("anyOf" in node or isinstance(node.get("type"), list)) else 0
+            return here + sum(unions(v) for v in node.values())
+        if isinstance(node, list):
+            return sum(unions(v) for v in node)
+        return 0
+    assert unions(drafter.SCHEMA) <= 16
+
+
+def test_empty_cite_means_not_in_the_documents():
+    empty = {"doc": "", "quote": "  "}
+    c = check(good_draft(cap_pct={"value": None, "cite": empty}))
+    assert c.fields["cap_pct"].status == "default"                     # same as a null cite
+    c = check(good_draft(deposit_pct={"value": 30, "cite": empty}))
+    assert c.fields["deposit_pct"].status == "rejected"                # a value needs a real quote
