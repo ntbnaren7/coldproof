@@ -13,14 +13,14 @@
   </div>
 </div>
 
-<div class="grid g-4">
-  <div class="card stat"><div class="label">Shipments</div><div class="value num">{{ kpi.total }}</div>
+<div class="grid g-4 kpis">
+  <div class="card stat"><div class="label">{{ icon('box', 15) }}Shipments</div><div class="value num">{{ kpi.total }}</div>
     <div class="sub">{{ lanes | selectattr('shipments') | list | length }} of {{ lanes | length }} lanes active</div></div>
-  <div class="card stat"><div class="label">In transit</div><div class="value num">{{ kpi.in_transit }}</div>
-    <div class="sub">between dispatch and delivery scans</div></div>
-  <div class="card stat"><div class="label">Manual review</div><div class="value num">{{ kpi.review }}</div>
+  <div class="card stat transit"><div class="label">{{ icon('truck', 15) }}In transit</div><div class="value num">{{ kpi.in_transit }}</div>
+    <div class="sub">between dispatch and delivery</div></div>
+  <div class="card stat review"><div class="label">{{ icon('alert', 15) }}Manual review</div><div class="value num">{{ kpi.review }}</div>
     <div class="sub">a check failed: nothing billed</div></div>
-  <div class="card stat"><div class="label">Settled</div><div class="value num">{{ kpi.settled }}</div>
+  <div class="card stat settled"><div class="label">{{ icon('check', 15) }}Settled</div><div class="value num">{{ kpi.settled }}</div>
     <div class="sub">balance invoice paid</div></div>
 </div>
 
