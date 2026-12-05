@@ -847,3 +847,7 @@ body.ui-console {
 .ui-console td.parties { min-width: 220px; }
 .ui-console td.parties .st2 > span { color: var(--ink); }
 .ui-console td.parties .code-pill { margin-left: 4px; font-size: 10.5px; letter-spacing: 0.04em; }
+/* money columns sit together on the right edge of the text, status columns follow */
+.ui-console #shipments-table .c-fit { width: 1%; white-space: nowrap; }
+.ui-console #shipments-table th.c-gap, .ui-console #shipments-table td.c-gap { padding-left: 32px; }
+.ui-console .g-main #shipments-table th:nth-child(7), .ui-console .g-main #shipments-table td:nth-child(7) { padding-left: 32px; }
