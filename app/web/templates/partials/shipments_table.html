@@ -1,6 +1,13 @@
 {% from "_macros.html" import state_chip, lane_label, country %}
 {% if shipments %}{% set o = outcomes(shipments) %}
-<p class="outcomes" aria-live="polite">{% if o.capped %}Latest {% endif %}<b class="num">{{ o.total }}</b> shipment{{ 's' if o.total != 1 }} · <b class="num">{{ o.verified }}</b> evidence verified · <b class="num">{{ o.review }}</b> in manual review · <b class="num">{{ o.adjusted }}</b> priced down{% if o.discount_minor and o.currency %} (<span class="num">{{ o.discount_minor | money(o.currency) }}</span> in total){% endif %} · <b class="num">{{ o.claims_open }}</b> airline claim{{ 's' if o.claims_open != 1 }} open, <b class="num">{{ o.claims_sent }}</b> sent</p>
+<div class="outcomes" aria-live="polite">
+  <div class="oc"><b class="num">{{ o.total }}</b><span>{% if o.capped %}latest {% endif %}shipment{{ 's' if o.total != 1 }}</span></div>
+  <div class="oc"><b class="num">{{ o.verified }}</b><span>evidence verified</span></div>
+  <div class="oc{% if o.review %} warn{% endif %}"><b class="num">{{ o.review }}</b><span>in manual review</span></div>
+  <div class="oc"><b class="num">{{ o.adjusted }}</b><span>priced down{% if o.discount_minor and o.currency %}<small> (<span class="num">{{ o.discount_minor | money(o.currency) }}</span> in total)</small>{% endif %}</span></div>
+  <div class="oc"><b class="num">{{ o.claims_open }}</b><span>airline claim{{ 's' if o.claims_open != 1 }} open</span></div>
+  <div class="oc"><b class="num">{{ o.claims_sent }}</b><span>claim{{ 's' if o.claims_sent != 1 }} sent</span></div>
+</div>
 <div class="table-wrap">
 <table>
   <thead><tr>

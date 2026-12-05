@@ -637,3 +637,38 @@ body.ui-console {
 .ui-console .side-stack > .card { display: flex; flex-direction: column; }
 .ui-console .side-stack .card-body { flex: 1; display: flex; flex-direction: column; justify-content: center; }
 .ui-console .side-stack .card-body > .chip { align-self: flex-start; }
+
+/* Outcomes: a row of figures with hairline dividers instead of one run-on sentence. */
+.ui-console .outcomes { display: flex; flex-wrap: wrap; padding: 0; margin: 0; border-bottom: 1px solid var(--hair); }
+.ui-console .outcomes .oc { flex: 1 1 0; min-width: 104px; display: flex; flex-direction: column; gap: 2px;
+  padding: 14px 16px; border-left: 1px solid var(--hair); }
+.ui-console .outcomes .oc:first-child { border-left: 0; padding-left: 20px; }
+.ui-console .outcomes .oc b { font-family: var(--display); font-size: 20px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.15; color: var(--ink); }
+.ui-console .outcomes .oc span { font-size: 12px; color: var(--ink-3); line-height: 1.3; }
+.ui-console .outcomes .oc small { display: block; font-size: 11.5px; color: var(--ink-3); }
+.ui-console .outcomes .oc.warn b { color: var(--warn-ink); }
+
+/* Filters as macOS pop-up buttons: label and value inside one capsule, up/down chevron. */
+.ui-console .filters { gap: 8px; align-items: center; }
+.ui-console .filters label {
+  position: relative; flex-direction: row; align-items: center; gap: 0; height: 32px;
+  padding: 0 0 0 14px; border-radius: 980px; background: rgba(118,118,128,.18);
+  box-shadow: inset 0 0.5px 0 rgba(255,255,255,.08);
+  font-size: 13px; font-weight: 500; color: var(--ink-3); cursor: pointer;
+  transition: background-color .15s var(--ease); }
+.ui-console .filters label:hover { background: rgba(118,118,128,.28); }
+.ui-console .filters label:focus-within { box-shadow: 0 0 0 3px rgba(41,151,255,.35); }
+.ui-console .filters select {
+  min-width: 0; width: auto; height: 32px; padding: 0 30px 0 6px; margin: 0; border: 0; border-radius: 980px;
+  background-color: transparent; color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='12' viewBox='0 0 8 12'%3E%3Cpath d='M1 4.5 4 1.5l3 3M1 7.5l3 3 3-3' fill='none' stroke='%23a1a1a6' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 12px center; background-size: 8px 12px; }
+.ui-console .filters select:focus { box-shadow: none; border: 0; }
+.ui-console .filters select option { background: #1c1c1e; color: #f5f5f7; }
+.ui-console .card-head .filters { margin-top: 6px; }
+.ui-console .filters select { field-sizing: content; min-width: 3.5em; }
+/* Narrow dashboard card: six figures as a tidy 3 x 2 grid */
+.ui-console .dash-row .outcomes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ui-console .dash-row .outcomes .oc { padding-left: 20px; border-left: 1px solid var(--hair); }
+.ui-console .dash-row .outcomes .oc:nth-child(3n+1) { border-left: 0; }
+.ui-console .dash-row .outcomes .oc:nth-child(n+4) { border-top: 1px solid var(--hair); }
