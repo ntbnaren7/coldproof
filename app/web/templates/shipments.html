@@ -6,6 +6,7 @@
     <h1>Shipments</h1>
     <p>Every shipment on every lane. Filter by where it ships from, where it goes, or where it is in its life cycle.</p>
   </div>
+  {% if me and me.party in ('exporter', 'admin') %}<a class="cx-btn primary" href="/shipments/new">New shipment</a>{% endif %}
 </div>
 <div class="card">
   <div class="card-head">

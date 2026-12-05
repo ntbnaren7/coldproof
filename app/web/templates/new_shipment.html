@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_macros.html" import lane_label, icon %}
+{% block title %}New shipment · ColdProof{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>New shipment</h1>
+  <p>Start a shipment on a lane where every scan has an approved place: the exporter's packhouse, both airport cargo terminals and the importer's cold store. New places and companies are added through onboarding, so no scan is ever checked against a location typed in here.</p></div></div>
+
+{% if error %}<div class="cx-toast crit" role="alert">{{ icon('alert') }}<span>{{ error }}</span></div>{% endif %}
+
+<div class="card section">
+  <div class="card-head"><div><h2>Shipment</h2><p>It starts as a draft. Next you upload the purchase order (or set the terms by hand) and send the quote to the importer.</p></div></div>
+  {% if ready %}
+  <form method="post" action="/ui/shipments/new" class="cx-form-grid">
+    <label style="grid-column: 1 / -1">Lane, exporter and importer
+      <select name="choice" id="choice" required>
+        {% for o in ready %}<option value="{{ o.key }}">{{ o.lane.origin_iata }} → {{ o.lane.dest_iata }} · {{ o.lane.product | replace('_', ' ') | capitalize }} · {{ o.exporter.name }} to {{ o.importer.name }}</option>{% endfor %}
+      </select>
+      <small>Only combinations with every place approved are listed.</small></label>
+    <label>Goods value (USD)
+      <input type="text" name="goods_value" id="goods_value" value="8000" inputmode="decimal" required maxlength="12" pattern="[0-9,]{1,9}(\.[0-9]{1,2})?">
+      <small>Up to USD {{ '{:,}'.format(max_usd) }}. The deposit and any price adjustment are worked out from this.</small></label>
+    <label>Currency
+      <input type="text" value="USD" disabled>
+      <small>USD only for now.</small></label>
+    <div><button class="cx-btn primary" type="submit">Start shipment</button></div>
+  </form>
+  {% else %}
+  <div class="empty"><strong>No lane is ready</strong>Every lane below is missing an approved place or a connected Stripe account.</div>
+  {% endif %}
+</div>
+
+{% if blocked %}
+<div class="card section">
+  <div class="card-head"><div><h2>Not ready yet</h2><p>These need onboarding first. A shipment cannot start until each scan has an approved place.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Lane</th><th>Exporter → Importer</th><th>What is missing</th></tr></thead>
+    <tbody>{% for o in blocked %}
+      <tr><td>{{ lane_label(o.lane.origin_iata, o.lane.dest_iata) }}<br><small class="muted">{{ o.lane.product | replace('_', ' ') | capitalize }}</small></td>
+        <td>{{ o.exporter.name }}<br><small class="muted">to {{ o.importer.name }}</small></td>
+        <td><small>{{ o.why | join('; ') }}</small></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</div>
+{% endif %}
+{% endblock %}

@@ -65,6 +65,7 @@ from `.env`. The portal itself also asks for `DASHBOARD_PASSWORD` (any user name
 | Phone / redirect links broken | Tunnel URL changed: update `APP_BASE_URL`, restart uvicorn, rerun preflight. |
 | Preflight WARN: `_a` already used | A rehearsal used it. Stage a fresh run, or start the demo at step 3 on `_a_backup`. |
 | AI card says unavailable | Expected without `ANTHROPIC_API_KEY`; use `_a_backup` and say the drafter is shown in the eval results. |
+| "Start a new trade live" | Shipments → **New shipment** (exporter or admin): pick COK → DXB, enter the goods value, **Start shipment**. It opens as a draft on the approved places; continue as step 1. The "Not ready yet" table answers "can I add any route?": a lane needs its packhouse, both cargo terminals and the cold store approved first. A new draft still needs a deposit paid before replays. |
 | Anything else mid-demo | Switch to the backup video; the pre-staged shipments are untouched. |
 
 After a rehearsal, run `uv run python -m app.demo.stage` again for a clean set.

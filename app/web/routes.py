@@ -198,6 +198,21 @@ def shipments_page(request: Request, origin: str | None = None, dest: str | None
                                        sel["state"]))
 
 
+@router.get("/shipments/new", response_class=HTMLResponse)
+def new_shipment_page(request: Request, conn=Depends(get_conn)):
+    """Exporter (own company) or admin: start a shipment on a fully registered lane."""
+    from app import auth
+    from app.models import new_shipment as ns
+    me = auth.current_user(request)
+    if me is None or me["party"] not in ("exporter", "admin"):
+        return RedirectResponse("/login?next=/shipments/new", status_code=303)
+    opts = ns.options(conn, me)
+    return render(request, "new_shipment.html", active="shipments",
+                  ready=[o for o in opts if o["ready"]],
+                  blocked=[o for o in opts if not o["ready"]],
+                  error=flash(request, "err"), max_usd=ns.MAX_GOODS_MINOR // 100)
+
+
 @router.get("/shipments/{sid}", response_class=HTMLResponse)
 def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
     rows = conn.execute(
@@ -425,6 +440,29 @@ def _back(sid: str, msg: str, ok: bool = True) -> RedirectResponse:
     kind, msg = ("ok" if ok else "err"), msg[:300]
     return RedirectResponse(f"/shipments/{quote(sid)}?{kind}={quote(msg)}"
                             f"&sig={_flash_sig(kind, msg)}", status_code=303)
+
+
+@router.post("/ui/shipments/new")
+def ui_new_shipment(choice: str = Form(..., max_length=300),
+                    goods_value: str = Form(..., max_length=20),
+                    user=Depends(_ui_user), conn=Depends(get_conn)):
+    from urllib.parse import quote
+    from app.models import new_shipment as ns
+
+    def again(msg: str) -> RedirectResponse:
+        msg = msg[:300]
+        return RedirectResponse(f"/shipments/new?err={quote(msg)}&sig={_flash_sig('err', msg)}",
+                                status_code=303)
+    if user["party"] not in ("exporter", "admin"):
+        return again("only an exporter or an admin can start a shipment")
+    try:
+        minor = _usd_minor(goods_value)
+        row = ns.start(conn, user, choice, minor)
+    except (ValueError, ns.NewShipmentError) as e:
+        conn.rollback()
+        return again(str(e))
+    return _back(row["id"], "Shipment started. Next: upload the purchase order (or set the "
+                 "terms by hand), then create the quote for the importer.")
 
 
 def flash(request: Request, kind: str) -> str | None:
