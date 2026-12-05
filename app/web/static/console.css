@@ -864,3 +864,27 @@ body.ui-console {
   /* short pages: the top bar keeps its own height instead of sharing the spare screen height */
   .ui-console .shell { grid-template-rows: auto 1fr; align-content: start; }
 }
+
+/* --- real cases page ------------------------------------------------------------------------- */
+.ui-console .cases-patterns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.ui-console .cases-pattern { padding: 18px 20px; }
+.ui-console .cases-pattern h2 { font-size: 15px; margin: 0 0 6px; }
+.ui-console .cases-pattern p { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+.ui-console .case-head { align-items: flex-start; gap: 12px; }
+.ui-console .case-meta { margin: 0 0 4px; font-size: 12px; color: var(--ink-3); }
+.ui-console .case-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px 28px; padding: 4px 20px 20px; }
+.ui-console .case-facts { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-content: start; font-size: 13.5px; }
+.ui-console .case-facts dt { color: var(--ink-3); }
+.ui-console .case-facts dd { margin: 0; }
+.ui-console .case-story { min-width: 0; }
+.ui-console .case-story h3, .ui-console .case-fit h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); margin: 14px 0 4px; }
+.ui-console .case-story h3:first-child { margin-top: 0; }
+.ui-console .case-story ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.ui-console .case-story p, .ui-console .case-story li, .ui-console .case-fit p { font-size: 13.5px; line-height: 1.55; margin: 0; max-width: 72ch; }
+.ui-console .case-fit { grid-column: 2; border-left: 2px solid var(--accent); padding-left: 14px; }
+.ui-console .case-source { grid-column: 1 / -1; margin: 6px 0 0; font-size: 12.5px; color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.ui-console .case-note { font-size: 12.5px; margin: 8px 0 24px; max-width: 90ch; }
+@media (max-width: 900px) {
+  .ui-console .cases-patterns, .ui-console .case-body { grid-template-columns: minmax(0, 1fr); }
+  .ui-console .case-fit { grid-column: 1; }
+}

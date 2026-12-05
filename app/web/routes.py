@@ -274,6 +274,14 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
                   deposit_flag=request.query_params.get("deposit"))
 
 
+@router.get("/cases", response_class=HTMLResponse)
+def cases_page(request: Request):
+    """Real court cases about temperature-damaged cargo (static, sourced content)."""
+    from app.web import cases
+    return render(request, "cases.html", active="cases", cases=cases.CASES,
+                  precedents=cases.PRECEDENTS, patterns=cases.PATTERNS)
+
+
 @router.get("/lanes", response_class=HTMLResponse)
 def lanes_page(request: Request, conn=Depends(get_conn)):
     airports = conn.execute("SELECT * FROM airports ORDER BY iata").fetchall()

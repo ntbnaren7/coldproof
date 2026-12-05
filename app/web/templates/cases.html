@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Real cases · ColdProof{% endblock %}
+{% block content %}
+{% set KIND = {'carrier liable': ('good', 'Carrier liable'), 'capped': ('warn', 'Liability limited'),
+               'split': ('warn', 'Split outcome'), 'unresolved': ('crit', 'Still disputed')} %}
+{% set SRC = {'judgment': 'Judgment read', 'law firm': 'Law firm summary', 'trade press': 'Trade press'} %}
+<div class="page-head"><div><h1>Real cases</h1>
+  <p>Court cases about temperature-damaged cargo. In each one, the money turned on the same questions ColdProof answers at every handover: what condition the goods were in, on whose leg they got warm, and when.</p></div></div>
+
+<div class="cases-patterns">
+  {% for title, text in patterns %}
+  <div class="card cases-pattern"><h2>{{ title }}</h2><p>{{ text }}</p></div>
+  {% endfor %}
+</div>
+
+{% for c in cases %}
+<article class="card section case" id="{{ c.id }}">
+  <div class="card-head case-head">
+    <div>
+      <p class="case-meta">{{ c.court }} · {{ c.date }} · {{ c.mode }}</p>
+      <h2>{{ c.title }}</h2>
+    </div>
+    <span class="chip {{ KIND[c.outcome_kind][0] }}">{{ KIND[c.outcome_kind][1] }}</span>
+  </div>
+  <div class="case-body">
+    <dl class="case-facts">
+      <dt>Cargo</dt><dd>{{ c.cargo }}</dd>
+      <dt>Route</dt><dd>{{ c.route }}</dd>
+      <dt>Money</dt><dd class="num">{{ c.amount }}</dd>
+    </dl>
+    <div class="case-story">
+      <h3>What happened</h3>
+      <ul>{% for line in c.what_happened %}<li>{{ line }}</li>{% endfor %}</ul>
+      <h3>Outcome</h3>
+      <p>{{ c.outcome }}</p>
+      <h3>The lesson</h3>
+      <p>{{ c.lesson }}</p>
+    </div>
+    <div class="case-fit">
+      <h3>Where ColdProof fits</h3>
+      <p>{{ c.coldproof }}</p>
+    </div>
+    <p class="case-source"><span class="chip">{{ SRC[c.source_kind] }}</span>
+      {% for label, url in c.sources %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  </div>
+</article>
+{% endfor %}
+
+<div class="card section">
+  <div class="card-head"><div><h2>Older precedents these cases rely on</h2></div></div>
+  <div class="case-body">
+    {% for p in precedents %}<div class="case-story"><h3>{{ p.title }}</h3><p>{{ p.text }}</p></div>{% endfor %}
+  </div>
+</div>
+
+<p class="muted case-note">Facts are as stated by the linked source, read on 5 December 2026. "Law firm summary" and "Trade press" mean the judgment itself was not read; check it before quoting in a legal setting. SDR is the IMF's reserve unit used for carrier liability limits.</p>
+{% endblock %}

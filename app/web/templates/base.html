@@ -25,6 +25,7 @@
       <a href="/places" {% if active == 'places' %}aria-current="page"{% endif %}>{{ icon('pin') }}<span>Geofence</span></a>
       <a href="/audit" {% if active == 'audit' %}aria-current="page"{% endif %}>{{ icon('chain') }}<span>Audit ledger</span></a>
       <a href="/scan" {% if active == 'scan' %}aria-current="page"{% endif %}>{{ icon('camera') }}<span>Scan</span></a>
+      <a href="/cases" {% if active == 'cases' %}aria-current="page"{% endif %}>{{ icon('scale') }}<span>Real cases</span></a>
       <p class="nav-label">Account</p>
       <a href="/outbox" {% if active == 'outbox' %}aria-current="page"{% endif %}>{{ icon('mail') }}<span>Mailbox</span></a>
       {% if me and me.party in ('exporter', 'admin') %}<a href="/billing" {% if active == 'billing' %}aria-current="page"{% endif %}>{{ icon('shield') }}<span>Billing</span></a>{% endif %}
