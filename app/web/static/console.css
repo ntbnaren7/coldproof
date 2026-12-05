@@ -784,3 +784,12 @@ body.ui-console {
 /* --- journey rail: leg notes stay on one line each --------------------------------------------- */
 .ui-console .cx-leg-text small { white-space: nowrap; }
 .ui-console .cx-leg { min-width: 0; overflow: visible; }
+
+/* --- file picker: the native button matches the secondary button ------------------------------ */
+.ui-console input[type="file"] { font: inherit; font-size: 13px; color: var(--ink-2); background: none; border: 0; padding: 0; height: auto; }
+.ui-console input[type="file"]::file-selector-button {
+  font: inherit; font-size: 13px; font-weight: 500; color: var(--ink);
+  height: 32px; padding: 0 14px; margin-right: 12px; cursor: pointer;
+  background: var(--surface-3); border: 0; border-radius: var(--r-ctl);
+}
+.ui-console input[type="file"]::file-selector-button:hover { background: #3a3a3c; }
