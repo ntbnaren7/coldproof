@@ -65,6 +65,30 @@
 </dialog>
 {% endfor %}
 
+{% set FSRC = {'government': 'Government release', 'news': 'News report', 'trade press': 'Trade press'} %}
+<div class="card section" id="fraud">
+  <div class="card-head"><div><h2>When people cheat the cold chain</h2><p>Deliberate fraud or manipulation around cold or tracked cargo. Convictions and charges are marked apart: a charge is only an allegation.</p></div></div>
+  <div class="card-body precedents">
+    {% for f in fraud %}<div class="pr-tile" id="{{ f.id }}">
+      <p><span class="chip {{ 'good' if f.status == 'Convicted' else 'warn' }}">{{ f.status }}</span> <small class="muted">{{ f.where }} · {{ f.date }}</small></p>
+      <h3>{{ f.title }}</h3>
+      <p>{{ f.what }}</p>
+      <p><b>Outcome:</b> {{ f.money }}</p>
+      <p><b>Why it matters:</b> {{ f.why }}</p>
+      <p class="small muted">{{ FSRC[f.source_kind] }}: {% for label, url in f.sources %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+    </div>{% endfor %}
+  </div>
+</div>
+
+<div class="card section" id="tradelens">
+  <div class="card-head"><div><h2>Others tried: {{ tradelens.title }}</h2><p>The trust problem in shipping data is not solved yet.</p></div></div>
+  <div class="card-body precedents">
+    <div class="pr-tile"><h3>What happened</h3><p>{{ tradelens.what }}</p></div>
+    <div class="pr-tile"><h3>What it means for ColdProof</h3><p>{{ tradelens.lesson }}</p>
+      <p class="small muted">{% for label, url in tradelens.sources %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p></div>
+  </div>
+</div>
+
 <div class="card section">
   <div class="card-head"><div><h2>Older precedents these cases rely on</h2></div></div>
   <div class="card-body precedents">

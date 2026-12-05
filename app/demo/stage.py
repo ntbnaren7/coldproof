@@ -27,6 +27,12 @@ from app.demo.replay import new_demo_shipment
 from app.rules import terms as T
 
 STAGED = ("a_backup", "b", "tamper", "forged")
+
+
+def is_staged_replay(sid: str) -> bool:
+    """A staged shipment kept for a replay (its replay brings its own logger)."""
+    import re
+    return re.fullmatch(r"shp_[a-z0-9]+_(" + "|".join(STAGED) + ")", sid or "") is not None
 SCENARIO = {"a": "case_a", "a_backup": "case_a", "b": "case_b", "tamper": "tampered",
             "forged": "forged_handover"}
 

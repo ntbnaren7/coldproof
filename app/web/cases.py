@@ -1,8 +1,9 @@
 """Real cases about temperature-damaged cargo, for the "Real cases" page.
 
 Every fact here was read at the named source on 2026-12-05. `source_kind` says how close that
-source is to the court: "judgment" (the court's own text), "law firm" (a lawyer's summary of the
-judgment) or "trade press". Amounts are as the source states them; nothing is estimated.
+source is to the court: "judgment" (the court's own text), "government" (a prosecutor's or
+court's own release), "law firm" (a lawyer's summary of the judgment), "news" or
+"trade press". Amounts are as the source states them; nothing is estimated.
 """
 
 CASES = [
@@ -206,6 +207,93 @@ CASES = [
         "source_kind": "trade press",
     },
 ]
+
+# Deliberate fraud or manipulation around cold or tracked cargo. `status` keeps convictions and
+# mere charges apart: a charge is an allegation, never proof.
+FRAUD = [
+    {
+        "id": "nj-refrigerated-claims-2018",
+        "title": "Refrigerated cargo claims that never happened",
+        "where": "New Jersey Superior Court, Middlesex County",
+        "date": "Sentenced 23 April 2018",
+        "status": "Convicted",
+        "what": "A trucking-company owner filed more than a dozen insurance claims between 2012 "
+                "and 2017 for refrigerated cargo (fruit, vegetables, frozen cakes) said to have "
+                "spoiled in transit. He backed them with fabricated invoices and falsified "
+                "documents; the cargo \"never existed or had not been damaged or destroyed\".",
+        "money": "More than USD 1.2 million claimed; nine years in prison; USD 1,286,911 "
+                 "restitution to two insurers",
+        "why": "The whole failure was paperwork. A record signed by the logger, with live scans "
+               "at each handover, leaves no invoice to invent.",
+        "sources": [("New Jersey Attorney General, sentence, 23 Apr 2018",
+                     "https://nj.gov/oag/newsreleases18/pr20180423a.html"),
+                    ("New Jersey Attorney General, charges, 21 Jul 2017",
+                     "https://nj.gov/oag/newsreleases17/pr20170721c.html")],
+        "source_kind": "government",
+    },
+    {
+        "id": "wisconsin-vaccine-2021",
+        "title": "Vaccine taken out of the fridge on purpose",
+        "where": "US federal court, Wisconsin",
+        "date": "Sentenced 8 June 2021",
+        "status": "Convicted",
+        "what": "A hospital pharmacist admitted removing Moderna COVID-19 vaccine doses from a "
+                "refrigerator for hours. More than 500 doses were ruined.",
+        "money": "Three years in prison",
+        "why": "A person inside the chain broke it deliberately. Only a temperature record of the "
+               "product itself shows a gap like that.",
+        "sources": [("PBS NewsHour / Associated Press, 8 Jun 2021",
+                     "https://www.pbs.org/newshour/health/ex-wisconsin-pharmacist-gets-prison-for-ruining-covid-19-vaccine-doses")],
+        "source_kind": "news",
+    },
+    {
+        "id": "sdny-cargo-ring-2026",
+        "title": "USD 10 million of freight taken by posing as carriers",
+        "where": "US Attorney, Southern District of New York",
+        "date": "Indictment unsealed 30 June 2026",
+        "status": "Charged, not proven",
+        "what": "Eight people are charged with stealing at least USD 10 million of freight since "
+                "March 2023, including meat, fish and eggs, by impersonating legitimate carriers "
+                "and booking loads.",
+        "money": "At least USD 10 million alleged",
+        "why": "Who really holds the goods can be faked on paper. A scan tied to an approved place "
+               "and a code signed by the logger is much harder to fake.",
+        "sources": [("Land Line, Jul 2026", "https://landline.media/eight-charged-in-cargo-theft-bust/")],
+        "source_kind": "trade press",
+    },
+    {
+        "id": "ma-hacked-carrier-email-2026",
+        "title": "Snow crab loads booked through hacked carrier email",
+        "where": "US District Court, Massachusetts",
+        "date": "Charged 2026, thefts in 2025",
+        "status": "Charged, not proven",
+        "what": "Prosecutors allege a co-conspirator broke into three trucking carriers' email "
+                "accounts to book loads under their names. Stolen shipments included snow crab, "
+                "blueberries and cologne.",
+        "money": "Not stated in the source used",
+        "why": "An email can be forged; a handover signed into the logger's chain at an approved "
+               "place cannot be booked from someone else's inbox.",
+        "sources": [("TT News, 2026", "https://www.ttnews.com/articles/truck-driver-email-theft")],
+        "source_kind": "trade press",
+    },
+]
+
+# Others who tried to fix trust in shipping data.
+TRADELENS = {
+    "title": "TradeLens: IBM and Maersk, 2018 to 2023",
+    "what": "Launched in 2018 as a blockchain platform to digitise global supply chains, "
+            "developed by IBM and Maersk. In November 2022 they announced it would shut down by "
+            "the end of the first quarter of 2023. Maersk's explanation: \"while we successfully "
+            "developed a viable platform, the need for full global industry collaboration has "
+            "not been achieved\", so it never reached commercial viability.",
+    "lesson": "Our reading: a platform that needs a whole industry to join before it is useful "
+              "struggles to be adopted. ColdProof needs only the two parties to one shipment, "
+              "uses the airline's existing records, and pays its way per shipment.",
+    "sources": [("The Register, 30 Nov 2022, quoting Maersk",
+                 "https://www.theregister.com/2022/11/30/ibm_and_maersk_tradelens_shutdown/"),
+                ("Maersk announcement, 29 Nov 2022",
+                 "https://www.maersk.com/news/articles/2022/11/29/maersk-and-ibm-to-discontinue-tradelens")],
+}
 
 PRECEDENTS = [
     {

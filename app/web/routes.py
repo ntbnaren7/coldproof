@@ -265,6 +265,9 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
     return render(request, "shipment.html", active="shipments", s=s, checkpoints=checkpoints,
                   entries=entries, expected=expected, main_path=MAIN_PATH, report=report,
                   devices=devices, readings_total=sum(d["readings"] for d in devices),
+                  staged_replay=__import__("app.demo.stage", fromlist=["x"]).is_staged_replay(sid),
+                  logger_paired=conn.execute("SELECT 1 FROM shipment_devices WHERE shipment_id"
+                                             " = %s LIMIT 1", (sid,)).fetchone() is not None,
                   range_mC=terms.get("range_mC"), checks=CHECKS, latest_verification=latest,
                   matches_stored=bool(latest and latest["input_hash"] == report.input_hash),
                   pricing=pricing, stripe_refs=stripe_refs, terms_row=terms_row, inv=inv,
@@ -279,7 +282,8 @@ def cases_page(request: Request):
     """Real court cases about temperature-damaged cargo (static, sourced content)."""
     from app.web import cases
     return render(request, "cases.html", active="cases", cases=cases.CASES,
-                  precedents=cases.PRECEDENTS, patterns=cases.PATTERNS)
+                  precedents=cases.PRECEDENTS, patterns=cases.PATTERNS, fraud=cases.FRAUD,
+                  tradelens=cases.TRADELENS)
 
 
 @router.get("/lanes", response_class=HTMLResponse)
@@ -448,6 +452,19 @@ def _back(sid: str, msg: str, ok: bool = True) -> RedirectResponse:
     kind, msg = ("ok" if ok else "err"), msg[:300]
     return RedirectResponse(f"/shipments/{quote(sid)}?{kind}={quote(msg)}"
                             f"&sig={_flash_sig(kind, msg)}", status_code=303)
+
+
+@router.post("/ui/shipments/{sid}/demo-logger")
+def ui_demo_logger(sid: str, user=Depends(_ui_user), conn=Depends(get_conn)):
+    """Demo: start the script logger for live phone scans (exporter of the shipment or admin)."""
+    from app.scans import service
+    try:
+        r = service.start_demo_logger(conn, user, sid)
+    except service.ScanRejected as e:
+        conn.rollback()
+        return _back(sid, f"Logger not started: {e.message}", ok=False)
+    return _back(sid, f"Demo logger {r['device_id']} is recording and paired to this shipment. "
+                 "Open the scanner to make the dispatch scan.")
 
 
 @router.post("/ui/shipments/new")

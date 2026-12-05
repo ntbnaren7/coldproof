@@ -149,7 +149,8 @@ def logger_sim_sign(conn, user: dict, sid: str, code: str) -> dict:
     dev = conn.execute("SELECT device_id FROM shipment_devices WHERE shipment_id = %s"
                        " ORDER BY position LIMIT 1", (sid,)).fetchone()
     if dev is None:
-        raise ScanRejected(409, "no_logger", "no logger paired to this shipment")
+        raise ScanRejected(409, "no_logger", "no logger paired to this shipment: the exporter "
+                           "starts it from the shipment page (Start the demo logger)")
     from logger_sim.device import Logger, LoggerError
     lg = Logger(dev["device_id"])
     try:
@@ -157,6 +158,64 @@ def logger_sim_sign(conn, user: dict, sid: str, code: str) -> dict:
     except LoggerError as e:
         raise ScanRejected(409, "logger_error", f"logger: {e}") from e
     return env
+
+
+DEMO_START_MC = 2600        # the simulator's first reading, in range (same baseline as the replays)
+
+
+def start_demo_logger(conn, user: dict, sid: str) -> dict:
+    """DEMO_MODE only, demo shipments only. Gets the script logger ready for LIVE phone scans,
+    as switching on a physical logger would: its own key, registered, paired as `core`, its
+    chain started for this shipment and a first reading. Only the shipment's exporter or an
+    admin may do it (the same rule as pairing). Replays use their own logger, so a shipment
+    started here cannot also be replayed (the replay refuses: another logger is paired)."""
+    if not settings.demo_mode:
+        raise ScanRejected(403, "demo_only", "the logger simulator is off (DEMO_MODE=false)")
+    s = conn.execute("SELECT * FROM shipments WHERE id = %s", (sid,)).fetchone()
+    if s is None:
+        raise ScanRejected(404, "not_found", "shipment not found")
+    if not s["is_demo"]:
+        raise ScanRejected(403, "demo_only", "the logger simulator is for demo shipments only")
+    if user["party"] != "admin" and not (user["party"] == "exporter"
+                                         and user["org_id"] == s["exporter_id"]):
+        raise ScanRejected(403, "not_allowed", "only the shipment's exporter can start its logger")
+    if conn.execute("SELECT 1 FROM checkpoints WHERE shipment_id = %s LIMIT 1", (sid,)).fetchone():
+        raise ScanRejected(409, "already_scanned", "this shipment already has scans")
+    from app.demo.stage import is_staged_replay
+    if is_staged_replay(sid):
+        raise ScanRejected(409, "staged_replay", "this staged shipment is kept for its replay; "
+                           "scan live on a new shipment instead")
+    dev = f"lgr-live-{sid}"[:64]
+    paired = {r["device_id"] for r in conn.execute(
+        "SELECT device_id FROM shipment_devices WHERE shipment_id = %s", (sid,))}
+    if paired and paired != {dev}:
+        raise ScanRejected(409, "other_logger", "another logger is already paired to this shipment")
+    from logger_sim.device import Logger, LoggerError
+    lg = Logger(dev)
+    actor = f"user:{user['id']}"
+    try:
+        try:
+            pub = lg.public_key()
+        except LoggerError:
+            lg.init()
+            pub = lg.public_key()
+        ingest_mod.register_device(conn, dev, pub, actor=actor)
+        if not paired:
+            ingest_mod.pair_device(conn, sid, dev, "core", actor=actor)
+        if not lg.chain_path(sid).exists():
+            lg.start(sid)
+        if not lg.envelopes(sid):
+            lg.read(sid, DEMO_START_MC, int(time.time()))
+    except LoggerError as e:
+        conn.rollback()
+        raise ScanRejected(409, "logger_error", f"logger: {e}") from e
+    except ingest_mod.IngestError as e:
+        conn.rollback()
+        raise ScanRejected(e.status, "logger_pairing", e.message) from e
+    audit.append(conn, actor, "logger.demo_started",
+                 {"device_id": dev, "simulated": True}, shipment_id=sid)
+    conn.commit()
+    return {"device_id": dev}
 
 
 # --- demo: admin arms one simulated location -------------------------------------------------

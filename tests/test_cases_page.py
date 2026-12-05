@@ -27,3 +27,17 @@ def test_page_renders_for_every_role(client, conn):
             for _, url in c["sources"]:
                 assert url.replace("&", "&amp;") in r.text or url in r.text
         assert 'rel="noopener noreferrer"' in r.text
+
+
+def test_fraud_cases_and_tradelens_are_sourced_and_shown(client, conn):
+    for f in cases.FRAUD:
+        assert f["status"] in ("Convicted", "Charged, not proven"), f["id"]
+        assert f["sources"] and all(u.startswith("https://") for _, u in f["sources"]), f["id"]
+        assert f["source_kind"] in ("government", "news", "trade press"), f["id"]
+    assert all(u.startswith("https://") for _, u in cases.TRADELENS["sources"])
+    as_user(client, "usr_importer")
+    html = client.get("/cases").text
+    for f in cases.FRAUD:
+        assert f'id="{f["id"]}"' in html and f["status"] in html
+    assert 'id="tradelens"' in html and "full global industry collaboration" in html
+    assert html.count("Charged, not proven") == sum(f["status"] != "Convicted" for f in cases.FRAUD)
