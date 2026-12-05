@@ -1,16 +1,13 @@
 {% from "_macros.html" import icon, lane_label, country, result_chip, check_chip, state_chip %}<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <title>Shipment evidence · ColdProof</title>
-  <link rel="stylesheet" href="/static/app.css">
-  <link rel="stylesheet" href="/static/console.css">
-  <script>
-    try { const t = localStorage.getItem("cp-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
-  </script>
+  <link rel="stylesheet" href="/static/app.css?v=13">
+  <link rel="stylesheet" href="/static/console.css?v=13">
 </head>
 <body class="ui-console">
 {% set LEG = {'exporter': "Exporter's leg", 'carrier': 'Air leg', 'importer': "Importer's leg"} %}
@@ -18,8 +15,7 @@
 <main class="ev-page">
   <header class="ev-head">
     <div class="brand">
-      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="var(--ink)"/><path d="M13 5v16M6.1 9l13.8 8M6.1 17l13.8-8" stroke="var(--surface)" stroke-width="2" stroke-linecap="round"/></svg>
-      <div>ColdProof<small>Shipment evidence</small></div>
+      <span class="wordmark">ColdProof</span><small>Shipment evidence</small>
     </div>
     <span class="cx-pill">{{ icon('shield', 11) }}Read-only link</span>
   </header>

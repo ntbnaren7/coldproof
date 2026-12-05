@@ -735,7 +735,7 @@ body.ui-console {
 .ui-console .a-hash { white-space: nowrap; font-size: 12px; }
 .ui-console .a-hash .hash-link { display: block; color: var(--ink-3); font-size: 11px; }
 /* inside the shipment page the ledger is narrower: actor drops out, detail may wrap */
-.ui-console .cx-card .a-actor, .ui-console .cx-card th:nth-child(3) { display: none; }
+.ui-console .cx-card .a-actor { display: none; }
 .ui-console .cx-card .a-detail { white-space: normal; min-width: 160px; }
 
 /* --- geofence probe: non-select fields keep the normal stacked label ------------------------- */
@@ -776,3 +776,7 @@ body.ui-console {
 .ui-console #result:empty { display: none; }
 .ui-console .cam { max-width: 360px; }
 .ui-console .code-box { font-size: 28px; padding: 8px 16px; }
+
+/* --- shared evidence page brand: wordmark over its tagline ----------------------------------- */
+.ev-head .brand { flex-direction: column; align-items: flex-start; gap: 2px; text-decoration: none; }
+.ev-head .brand .wordmark { font-size: 22px; }
