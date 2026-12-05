@@ -1,4 +1,4 @@
-{% import "_assets.html" as assets %}{% from "_macros.html" import icon %}<!doctype html>
+{% import "_assets.html" as assets %}{% from "_macros.html" import icon, powered_by_stripe %}<!doctype html>
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
@@ -38,6 +38,7 @@
           <span class="who"><b>{{ me.party.title() }}</b><small>Sign out</small></span>
         </button>
       </form>{% endif %}
+      {{ powered_by_stripe("pbs-side") }}
       <div class="env"><span class="dot"></span>Stripe sandbox{% if demo_mode() %} · demo mode{% endif %}</div>
     </div>
   </aside>

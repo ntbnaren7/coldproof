@@ -1,4 +1,4 @@
-{% import "_assets.html" as assets %}{% from "_macros.html" import icon, lane_label, country, result_chip, check_chip, state_chip %}<!doctype html>
+{% import "_assets.html" as assets %}{% from "_macros.html" import powered_by_stripe, icon, lane_label, country, result_chip, check_chip, state_chip %}<!doctype html>
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
@@ -127,6 +127,7 @@ python verify.py {{ s.id }}-records.json</pre>
     </dl>
   </section>
 
+  <div class="ev-pbs">{{ powered_by_stripe() }}</div>
   <p class="ev-foot cx-muted">This page is read-only and shared by link with the parties to this shipment. It shows the invoiced balance but no payment records, messages or personal data.</p>
 </main>
 <script src="/static/app.js"></script>

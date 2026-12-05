@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import powered_by_stripe %}
 {% block title %}Sign in · ColdProof{% endblock %}
 {% block content %}
 <div class="signin">
@@ -16,6 +17,7 @@
       <button class="btn primary" type="submit">Sign in</button>
     </form>
     <p class="signin-foot">Demo accounts: exporter@, forwarder@, importer@, admin@demo.coldproof.test</p>
+    <div class="signin-pbs">{{ powered_by_stripe() }}</div>
   </div>
 </div>
 {% endblock %}
