@@ -603,3 +603,29 @@ body.ui-console {
 .ui-console .stat .value { font-size: 38px; margin-top: 8px; line-height: 1; }
 .ui-console .stat .sub { margin-top: 8px; font-size: 13px; color: var(--ink-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+
+/* All cards share the widget surface: soft sheen, hairline highlight, no hard border. */
+.ui-console .card, .ui-console .cx-card {
+  border: 0; border-radius: 18px;
+  background: linear-gradient(180deg, #161618 0%, #0f0f11 120px, #0f0f11 100%);
+  box-shadow: inset 0 0.5px 0 rgba(255,255,255,.10), inset 0 0 0 0.5px rgba(255,255,255,.065), 0 8px 24px -14px rgba(0,0,0,.8); }
+.ui-console .card-head { padding: 16px 20px; gap: 6px 16px; }
+.ui-console .card-head h2 { font-size: 16px; }
+.ui-console .card-head p { margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-console .card-head > div { min-width: 0; }
+.ui-console .card-head > a { font-size: 13px; font-weight: 500; }
+.ui-console .card-body { padding: 16px 20px 18px; }
+.ui-console .card-head .filters { width: 100%; gap: 10px; }
+.ui-console .card-head .filters .spinner { position: absolute; right: 24px; top: 20px; }
+.ui-console .card-head { position: relative; }
+.ui-console .kv { margin-top: 12px; gap: 6px 18px; font-size: 13.5px; }
+.ui-console .kv dt { font-size: 13px; color: var(--ink-3); }
+.ui-console .metric { display: flex; align-items: baseline; gap: 6px; font-family: var(--display); }
+.ui-console .metric .num { font-size: 38px; font-weight: 600; letter-spacing: -0.035em; line-height: 1; }
+.ui-console .metric .of { font-size: 15px; font-weight: 500; color: var(--ink-3); letter-spacing: -0.01em; }
+.ui-console .caption { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-console .caption.dim { margin-top: 2px; color: var(--ink-3); }
+.ui-console .card-body > .chip:first-child { font-size: 12.5px; padding: 4px 11px; }
+.ui-console .outcomes { padding: 12px 20px; }
+.ui-console .card th:first-child, .ui-console .card td:first-child { padding-left: 20px; }
+.ui-console .card th:last-child, .ui-console .card td:last-child { padding-right: 20px; }
