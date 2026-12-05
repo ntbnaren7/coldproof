@@ -17,7 +17,7 @@
       <p class="muted small">A signing key is created on this phone and never leaves it. Only its public half is registered.</p></li>
     {% if kind == 'handover' %}
     <li><div class="st-head"><b>AWB</b></div>
-      <label class="field">Air waybill number<input id="awb" type="text" inputmode="numeric" placeholder="176-12345675" value="{{ s.awb_number or '' }}" maxlength="14"></label>
+      <label class="field">Air waybill number<input id="awb" type="text" inputmode="numeric" placeholder="176-12345675" value="{{ awb_default }}" maxlength="14">{% if awb_default and not s.awb_number %}<small class="muted">Demo air waybill, filled in for you.</small>{% endif %}</label>
       <label class="field">Seal number (optional)<input id="seal" type="text" maxlength="40"></label></li>
     {% endif %}
     <li id="st-code"><div class="st-head"><b>2. One-time code</b><span class="st-state muted"></span></div>

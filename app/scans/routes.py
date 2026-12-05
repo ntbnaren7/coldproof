@@ -100,7 +100,12 @@ def scan_page(request: Request, sid: str, conn=Depends(get_conn)):
     if not kinds and me["party"] != "admin":
         raise HTTPException(404)           # never show other organisations' shipments
     grant = {k: service.open_grant(conn, sid, k) for k in kinds}
+    # Demo shipments carry a built-in, valid air waybill (the same one a replay would use), so
+    # nobody has to type one on stage. Real shipments still take the AWB from the paperwork.
+    from app.demo.replay import demo_awb
+    awb_default = s["awb_number"] or (demo_awb(sid) if settings.demo_mode and s["is_demo"] else "")
     return render(request, "scan.html", active="scan", me=me, s=s, kinds=kinds, grant=grant,
+                  awb_default=awb_default,
                   ttl=service.CHALLENGE_TTL_S, demo=settings.demo_mode)
 
 

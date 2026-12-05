@@ -40,3 +40,22 @@ def test_off_outside_demo_mode(client, conn, monkeypatch):
     page = client.get("/login").text
     assert 'type="password"' in page and "Continue as" not in page
     assert client.post("/demo/as", data={"party": "root"}).status_code == 404
+
+
+def test_handover_scan_has_the_demo_awb_built_in(client, conn, monkeypatch):
+    """Asked for (2026-12-05): the air waybill is always there for demo shipments."""
+    from app import awb
+    from app.demo.replay import demo_awb
+    from evidence_kit import as_user
+    conn.execute("UPDATE shipments SET state = 'IN_EXPORTER_LEG' WHERE id = 'shp_demo'")
+    conn.commit()
+    as_user(client, "usr_forwarder")
+    demo(monkeypatch)
+    page = client.get("/scan/shp_demo").text
+    expected = demo_awb("shp_demo")
+    assert awb.normalise(expected) == expected                      # valid check digit
+    assert f'id="awb" type="text" inputmode="numeric" placeholder="176-12345675" value="{expected}"' in page
+    assert "filled in for you" in page
+    demo(monkeypatch, on=False)
+    page = client.get("/scan/shp_demo").text
+    assert 'value=""' in page and "filled in for you" not in page    # real use: from paperwork
