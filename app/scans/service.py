@@ -188,6 +188,8 @@ def _demo_record_and_upload(conn, lg, sid: str, now: int) -> None:
         while t <= now:
             lg.read(sid, _demo_temp(t), t)
             t += DEMO_INTERVAL_S
+        if lg.envelopes(sid)[-1]["record"]["ts"] < now:     # and one at the scan itself
+            lg.read(sid, _demo_temp(now), now)
     ingest_mod.ingest(conn, sid, lg.device_id, lg.envelopes(sid))
 
 

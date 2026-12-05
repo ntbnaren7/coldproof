@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_assets.html" as assets %}
 {% from "_macros.html" import icon, state_chip %}
 {% block title %}Scan {{ s.id }} · ColdProof{% endblock %}
 {% block content %}
@@ -33,12 +34,13 @@
     <li id="st-gps"><div class="st-head"><b>5. Location</b><span class="st-state muted"></span></div>
       {% if grant[kind] %}<p class="small"><span class="chip info">{{ icon('shield') }}Simulated location armed by an admin</span> This scan will be labelled simulated everywhere.</p>
       {% else %}<button class="btn" id="btn-gps" type="button">Start GPS</button>
-      <p class="muted small">Collects several live fixes over a few seconds (a single or frozen fix is flagged).</p>{% endif %}</li>
+      <p class="muted small">Collects several live fixes over up to 20 seconds (a single or frozen fix is flagged). Indoors, stand near a window.{% if demo %} If an admin arms a simulated location after you opened this page, reload the page.{% endif %}</p>{% endif %}</li>
     <li id="st-send"><div class="st-head"><b>6. Sign and send</b><span class="st-state muted"></span></div>
       <button class="btn primary" id="btn-send" type="button" disabled>Sign and send scan</button>
+      <p class="muted small" id="send-missing" aria-live="polite"></p>
       <div id="result" aria-live="polite"></div></li>
   </ol>
 </div>
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="/static/scan.js" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/scan.js?v={{ assets.v }}" defer></script>{% endblock %}

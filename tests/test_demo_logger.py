@@ -133,3 +133,23 @@ def test_live_logger_keeps_recording_and_uploads_without_gaps(client, conn, fake
     assert len(got) >= 4 and env["record"]["seq"] == len(got)        # 5-minute readings, then the code
     temps = {r["temp_mc"] for r in got}
     assert len(temps) > 1 and all(0 <= t <= 4000 for t in temps)     # in range, never flat
+
+
+def test_a_short_live_trip_still_has_readings_at_each_scan(client, conn, fake, monkeypatch):
+    """Found live (2026-12-05): a 3-minute live trip had no reading between dispatch and
+    delivery, because the logger only recorded every 5 minutes."""
+    import time as _time
+    from app.scans import service
+    demo_pages(monkeypatch)
+    to_deposit_paid(client, conn, fake)
+    as_user(client, "usr_exporter")
+    t0 = int(_time.time())
+    client.post("/ui/shipments/shp_demo/demo-logger")
+    monkeypatch.setattr(service.time, "time", lambda: t0 + 60)          # one minute later
+    code = client.post("/scans/challenge", json={"shipment_id": "shp_demo",
+                                                 "kind": "dispatch"}).json()["code"]
+    env = client.post("/logger-sim/sign-challenge", json={"shipment_id": "shp_demo",
+                                                         "code": code}).json()
+    last = conn.execute("SELECT ts, type FROM readings WHERE shipment_id = 'shp_demo'"
+                        " ORDER BY seq DESC LIMIT 1").fetchone()
+    assert last["type"] == "reading" and last["ts"] == t0 + 60 == env["record"]["ts"]

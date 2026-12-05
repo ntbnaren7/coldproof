@@ -17,8 +17,14 @@
     el.className = "st-state " + (tone === "good" ? "chip good" : tone === "bad" ? "chip crit" : "muted");
   }
   function ready() {
-    $("btn-send").disabled = !(st.phone && st.code && st.logger && st.photo &&
-      (simulated || st.fixes.length >= 3));
+    const missing = [];
+    if (!st.phone) missing.push("phone key (step 1)");
+    if (!st.code) missing.push("one-time code (step 2)");
+    if (!st.logger) missing.push("logger signature (step 3)");
+    if (!st.photo) missing.push("photo (step 4)");
+    if (!simulated && st.fixes.length < 3) missing.push("location: " + st.fixes.length + " of 3 GPS fixes (step 5)");
+    $("btn-send").disabled = missing.length > 0;
+    if ($("send-missing")) $("send-missing").textContent = missing.length ? "Still needed: " + missing.join(" · ") : "Ready to send.";
   }
 
   // --- canonical JSON (must match app/canonical.py byte for byte) ---------------------------
@@ -141,6 +147,7 @@
 
   // --- 5. live GPS trace --------------------------------------------------------------------
   if (simulated) setState("st-gps", "simulated (admin)", "good");
+  ready();
   if ($("btn-gps")) $("btn-gps").addEventListener("click", () => {
     st.fixes = [];
     setState("st-gps", "listening…");
@@ -150,7 +157,10 @@
       setState("st-gps", st.fixes.length + " fixes, ±" + Math.round(p.coords.accuracy) + " m", st.fixes.length >= 3 ? "good" : "");
       ready();
     }, (e) => setState("st-gps", "GPS: " + e.message, "bad"), { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
-    setTimeout(() => navigator.geolocation.clearWatch(watch), 9000);
+    setTimeout(() => {
+      navigator.geolocation.clearWatch(watch);
+      if (st.fixes.length < 3) setState("st-gps", "only " + st.fixes.length + " fix(es): tap Start GPS again near a window", "bad");
+    }, 20000);
   });
 
   // --- 6. sign the bundle and send ----------------------------------------------------------

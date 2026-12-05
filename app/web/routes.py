@@ -278,6 +278,45 @@ def shipment_detail(request: Request, sid: str, conn=Depends(get_conn)):
                   deposit_flag=request.query_params.get("deposit"))
 
 
+@router.get("/loggers", response_class=HTMLResponse)
+def loggers_page(request: Request):
+    """Why a temperature logger: what rules, claims law and insurers ask for (sourced)."""
+    from app.web import compliance
+    return render(request, "loggers.html", active="loggers", rules=compliance.RULES,
+                  gap_note=compliance.GAP_NOTE)
+
+
+@router.get("/loggers/cases", response_class=HTMLResponse)
+def loggers_cases_page(request: Request):
+    """Whether a logger or recorder was part of the evidence in each Real cases entry."""
+    from app.web import cases, compliance
+    rows = [(c, *compliance.LOGGER_IN_CASES[c["id"]]) for c in cases.CASES
+            if c["id"] in compliance.LOGGER_IN_CASES]
+    return render(request, "loggers_cases.html", active="loggers-cases", rows=rows,
+                  present=sum(r[1] == "yes" for r in rows))
+
+
+@router.get("/discount", response_class=HTMLResponse)
+def discount_page(request: Request):
+    """How the price reduction is worked out, from the same terms the rules engine reads."""
+    import json as _json
+    from app.rules import terms as T
+    body = T.worked_example()
+    tiers = [{"from_dm": t["from_mdm"] / 1000, "pct": t["pct_bp"] / 100} for t in body["tiers"]]
+    tol_min = body["tolerance_s"] // 60
+    over = [1, 2, 3, 4]
+    table = [{"pct": t["pct"], "from_dm": t["from_dm"],
+              "minutes": [max(tol_min, -(-int(t["from_dm"]) // o)) for o in over]}
+             for t in tiers if t["from_dm"] > 0]
+    goods = body["goods_value_minor"] / 100
+    return render(request, "discount.html", active="discount", tiers=tiers, table=table,
+                  over=over, tol_min=tol_min, cap=body["cap_bp"] / 100, goods=goods,
+                  range_c=(body["range_mC"]["min"] / 1000, body["range_mC"]["max"] / 1000),
+                  gap_min=body["gap_rule"]["max_gap_s"] // 60,
+                  config=_json.dumps({"tiers": tiers, "tol_min": tol_min,
+                                      "cap": body["cap_bp"] / 100, "goods": goods}))
+
+
 @router.get("/cases", response_class=HTMLResponse)
 def cases_page(request: Request):
     """Real court cases about temperature-damaged cargo (static, sourced content)."""

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Why a logger · ColdProof{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Why a temperature logger</h1>
+  <p>Regulators, the law of air cargo claims and insurers all come back to one question: what temperature were the goods at, and when. A logger that records through the whole trip is the only thing that answers it, and a signed logger is the only one the other side cannot easily dispute.</p></div></div>
+
+{% for r in rules %}
+<div class="card section" id="{{ r.id }}">
+  <div class="card-head"><div><p class="muted small">{{ r.area }}</p><h2>{{ r.title }}</h2></div></div>
+  <div class="card-body precedents">
+    <div class="pr-tile"><h3>What it says</h3><p>{{ r.says }}</p></div>
+    <div class="pr-tile"><h3>Why that needs a logger</h3><p>{{ r.logger }}</p>
+      <p class="small muted">Source: {% for label, url in r.sources %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p></div>
+  </div>
+</div>
+{% endfor %}
+
+<div class="card section">
+  <div class="card-head"><div><h2>What we did not find</h2></div></div>
+  <div class="card-body"><p>{{ gap_note }}</p></div>
+</div>
+
+<p class="case-note">Rule texts were read at the linked sources on 5 December 2026. This page explains why records matter; it is not legal advice.</p>
+{% endblock %}

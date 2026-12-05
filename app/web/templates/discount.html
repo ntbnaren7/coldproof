@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% import "_assets.html" as assets %}
+{% block title %}Discount rules · ColdProof{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>How the discount is worked out</h1>
+  <p>These are the demo terms the rules engine applies. Each shipment uses the terms both sides froze and accepted, so the numbers on a real shipment can differ.</p></div></div>
+
+<div class="grid g-4">
+  <div class="card stat"><div class="label">Agreed range</div><div class="value num">{{ '%g' % range_c[0] }} to {{ '%g' % range_c[1] }} °C</div><div class="sub">outside this, the clock starts</div></div>
+  <div class="card stat"><div class="label">Tolerance</div><div class="value num">{{ tol_min }} min</div><div class="sub">shorter warm spells count as zero</div></div>
+  <div class="card stat"><div class="label">Cap</div><div class="value num">{{ '%g' % cap }}%</div><div class="sub">of the goods value, at most</div></div>
+  <div class="card stat"><div class="label">Data gaps</div><div class="value num">over {{ gap_min }} min</div><div class="sub">count as out of range</div></div>
+</div>
+
+<div class="card section">
+  <div class="card-head"><div><h2>1. Warmth is measured in degree-minutes</h2><p>How far above the limit, multiplied by how long. 2 °C too warm for 30 minutes is 60 degree-minutes; so is 1 °C for 60 minutes. A spell under {{ tol_min }} minutes counts as zero; one of {{ tol_min }} minutes or more counts in full, from its first minute.</p></div></div>
+</div>
+
+<div class="card section">
+  <div class="card-head"><div><h2>2. Degree-minutes set the discount tier</h2><p>Only warmth on legs the exporter bears counts. Under FCA that is the truck from the packhouse to the airport.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Exporter-borne warmth</th><th class="r">Discount</th><th class="r">On USD {{ '{:,.0f}'.format(goods) }}</th></tr></thead>
+    <tbody>{% for t in tiers %}
+      <tr><td>{% if loop.first %}Under {{ '%g' % tiers[1].from_dm }} degree-minutes{% else %}{{ '{:,g}'.format(t.from_dm) }}{% if not loop.last %} to under {{ '{:,g}'.format(tiers[loop.index].from_dm) }}{% else %} or more{% endif %} degree-minutes{% endif %}</td>
+        <td class="r num">{{ '%g' % t.pct }}%</td><td class="r num">USD {{ '{:,.0f}'.format(goods * t.pct / 100) }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</div>
+
+<div class="card section">
+  <div class="card-head"><div><h2>3. How many minutes it takes</h2><p>Minutes of steady warmth needed to reach each tier, by how far above {{ '%g' % range_c[1] }} °C the goods are. Never fewer than the {{ tol_min }}-minute tolerance.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Discount</th>{% for o in over %}<th class="r">{{ o }} °C above</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in table %}
+      <tr><td><b>{{ '%g' % row.pct }}%</b> <small class="muted">from {{ '{:,g}'.format(row.from_dm) }} degree-minutes</small></td>
+        {% for m in row.minutes %}<td class="r num">{{ m }} min{% if m >= 60 %} <small class="muted">({{ (m // 60) }} h{% if m % 60 %} {{ m % 60 }} min{% endif %})</small>{% endif %}</td>{% endfor %}</tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <div class="card-body"><p class="small muted">Worked example (Case A): 95 minutes averaging 2.1 °C above the limit is 199.5 degree-minutes, which is the 8% tier: USD 640 off an USD 8,000 shipment.</p></div>
+</div>
+
+<div class="card section" id="calc" data-config='{{ config }}'>
+  <div class="card-head"><div><h2>4. Try it</h2><p>A steady warm spell on the exporter's leg. The engine works from every logged reading; this assumes one even spell.</p></div></div>
+  <div class="cx-form-grid">
+    <label for="calc-over">Degrees above {{ '%g' % range_c[1] }} °C<input id="calc-over" type="number" min="0" step="0.1" value="2.1" inputmode="decimal"></label>
+    <label for="calc-min">Minutes<input id="calc-min" type="number" min="0" step="1" value="95" inputmode="numeric"></label>
+    <label for="calc-goods">Goods value (USD)<input id="calc-goods" type="number" min="0" step="100" value="{{ '%d' % goods }}" inputmode="numeric"></label>
+    <div><p id="calc-out" class="lede" aria-live="polite"></p></div>
+  </div>
+</div>
+
+<div class="card section">
+  <div class="card-head"><div><h2>5. Rules that keep it fair</h2></div></div>
+  <div class="card-body precedents">
+    <div class="pr-tile"><h3>Whose leg it was</h3><p>A warm spell is split at the handover and collection scans. Warmth on the air leg goes to an airline claim instead; on the importer's own truck it is recorded only.</p></div>
+    <div class="pr-tile"><h3>Missing data is not a loophole</h3><p>A gap over {{ gap_min }} minutes counts as out of range, against whoever bears that leg. With two loggers, each leg takes the worse one.</p></div>
+    <div class="pr-tile"><h3>Doubtful evidence bills nothing</h3><p>If the log or the scans fail verification, no discount is computed automatically: the shipment goes to a person.</p></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/discount.js?v={{ assets.v }}" defer></script>{% endblock %}

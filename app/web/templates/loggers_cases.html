@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Loggers in the cases · ColdProof{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Loggers in the real cases</h1>
+  <p>In {{ present }} of the {{ rows | length }} court cases on the Real cases page, a logger or temperature recorder was part of the evidence, and in each of those it shaped the result. In the other {{ rows | length - present }}, our sources do not mention one, and the dispute turned on other records.</p></div></div>
+
+<div class="card section">
+  <div class="table-wrap"><table>
+    <thead><tr><th>Case</th><th>Logger or recorder</th><th>What it decided</th></tr></thead>
+    <tbody>{% for c, has, note in rows %}
+      <tr id="{{ c.id }}">
+        <td><a href="/cases#{{ c.id }}">{{ c.title }}</a><br><small class="muted">{{ c.court }} · {{ c.year }}</small></td>
+        <td class="nowrap">{% if has == 'yes' %}<span class="chip good">Present</span>{% else %}<span class="chip">Not stated in source</span>{% endif %}</td>
+        <td>{{ note }}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+</div>
+
+<div class="card section">
+  <div class="card-head"><div><h2>The pattern</h2></div></div>
+  <div class="card-body precedents">
+    <div class="pr-tile"><h3>Where there was a record, it decided the money</h3><p>Courts relied on the trace to say where the goods got warm, for how long, and whether a liability limit still held.</p></div>
+    <div class="pr-tile"><h3>Gaps count against someone</h3><p>A stop with no temperature record, or hours of lost data, weakened the side that should have kept it. ColdProof's gap rule does the same, automatically and in advance.</p></div>
+  </div>
+</div>
+
+<p class="case-note">"Not stated in source" means the source we read does not mention a logger; it does not prove there was none. Case details and sources are on the Real cases page.</p>
+{% endblock %}
