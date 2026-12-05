@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_assets.html" as assets %}
 {% from "_macros.html" import icon, result_chip %}
 {% block title %}Geofence · ColdProof{% endblock %}
 {% block head %}
@@ -100,4 +101,4 @@
   </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/places.js?v=20" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/places.js?v={{ assets.v }}" defer></script>{% endblock %}

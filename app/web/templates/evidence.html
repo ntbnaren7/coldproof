@@ -1,4 +1,4 @@
-{% from "_macros.html" import icon, lane_label, country, result_chip, check_chip, state_chip %}<!doctype html>
+{% import "_assets.html" as assets %}{% from "_macros.html" import icon, lane_label, country, result_chip, check_chip, state_chip %}<!doctype html>
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <title>Shipment evidence · ColdProof</title>
-  <link rel="stylesheet" href="/static/app.css?v=13">
-  <link rel="stylesheet" href="/static/console.css?v=13">
+  <link rel="stylesheet" href="/static/app.css?v={{ assets.v }}">
+  <link rel="stylesheet" href="/static/console.css?v={{ assets.v }}">
 </head>
 <body class="ui-console">
 {% set LEG = {'exporter': "Exporter's leg", 'carrier': 'Air leg', 'importer': "Importer's leg"} %}

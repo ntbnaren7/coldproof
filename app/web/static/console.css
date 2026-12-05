@@ -492,8 +492,7 @@ body.ui-console {
 .ui-console .side-stack { grid-template-rows: 1fr 1fr; }
 .ui-console .side-stack .card-body { flex: 1; display: flex; flex-direction: column; justify-content: center; }
 .ui-console .side-stack .card-body > .chip { align-self: flex-start; }
-.ui-console .g-main #shipments-table th:nth-child(5), .ui-console .g-main #shipments-table td:nth-child(5),
-.ui-console .g-main #shipments-table th:nth-child(6), .ui-console .g-main #shipments-table td:nth-child(6) { display: none; }
+.ui-console .g-main #shipments-table .c-adj { display: none; }
 
 /* --- tables: compact, Finder-list density ---------------------------------------------------- */
 .ui-console th { background: transparent; padding: 10px 12px; border-bottom: 1px solid var(--hair); white-space: nowrap; }
@@ -850,4 +849,18 @@ body.ui-console {
 /* money columns sit together on the right edge of the text, status columns follow */
 .ui-console #shipments-table .c-fit { width: 1%; white-space: nowrap; }
 .ui-console #shipments-table th.c-gap, .ui-console #shipments-table td.c-gap { padding-left: 32px; }
-.ui-console .g-main #shipments-table th:nth-child(7), .ui-console .g-main #shipments-table td:nth-child(7) { padding-left: 32px; }
+
+/* --- phones: the account button stays in the top bar as a compact avatar (Sign out) ---------- */
+@media (max-width: 720px) {
+  .ui-console .side-foot { display: flex; flex: none; flex-direction: row; align-items: center; margin: 0; padding: 0; border: 0; }
+  .ui-console .side-foot .env, .ui-console .side-foot .who { display: none; }
+  .ui-console .side-foot .side-user { width: auto; padding: 3px; background: transparent; border: 0; }
+}
+/* dashboard table is narrower: country codes drop out and the column gaps tighten */
+.ui-console .g-main #shipments-table .code-pill { display: none; }
+.ui-console .g-main #shipments-table td.parties { min-width: 0; }
+.ui-console .g-main #shipments-table th.c-gap, .ui-console .g-main #shipments-table td.c-gap { padding-left: 16px; }
+@media (max-width: 720px) {
+  /* short pages: the top bar keeps its own height instead of sharing the spare screen height */
+  .ui-console .shell { grid-template-rows: auto 1fr; align-content: start; }
+}

@@ -11,7 +11,7 @@
 <div class="table-wrap">
 <table>
   <thead><tr>
-    <th>Shipment</th><th>Lane</th><th>Exporter → Importer</th><th class="r c-fit">Goods value</th><th class="r c-fit">Adjustment</th><th class="c-fit c-gap">Evidence</th><th class="c-fit">State</th>
+    <th>Shipment</th><th>Lane</th><th>Exporter → Importer</th><th class="r c-fit">Goods value</th><th class="r c-fit c-adj">Adjustment</th><th class="c-fit c-gap">Evidence</th><th class="c-fit">State</th>
   </tr></thead>
   <tbody>
   {% for s in shipments %}
@@ -25,7 +25,7 @@
           <span>{{ s.exporter_name }}{% if s.origin_country %} {{ country(s.origin_country) }}{% endif %}</span>
           <small>to {{ s.importer_name }}{% if s.dest_country %} {{ country(s.dest_country) }}{% endif %}</small></div></td>
       <td class="r num nowrap">{{ s.goods_value_minor | money(s.currency) }}</td>
-      <td class="r num nowrap">{% if s.discount_minor %}− {{ s.discount_minor | money(s.currency) }}{% elif s.discount_minor == 0 %}<span class="muted">none</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="r num nowrap c-adj">{% if s.discount_minor %}− {{ s.discount_minor | money(s.currency) }}{% elif s.discount_minor == 0 %}<span class="muted">none</span>{% else %}<span class="muted">—</span>{% endif %}</td>
       <td class="nowrap c-gap"><div class="st2 st2-chip">{% if s.verdict == 'pass' %}<span class="chip good">Verified</span>{% elif s.verdict == 'fail' %}<span class="chip crit">Failed check</span>{% elif s.verdict %}<span class="chip warn">Review</span>{% else %}<span class="muted">—</span>{% endif %}
           {% if s.claims_open %}<small>{{ s.claims_open }} claim open</small>{% elif s.claims_sent %}<small>claim sent</small>{% endif %}</div></td>
       <td class="nowrap">{{ state_chip(s.state) }}</td>

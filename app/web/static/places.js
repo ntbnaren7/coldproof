@@ -93,6 +93,13 @@
           row("Expected places", j.expected_places.length ? j.expected_places.map(esc).join("<br>") : "none verified", "mono") +
           row("Fix", latlng.lat.toFixed(6) + ", " + latlng.lng.toFixed(6) + " ±" + body.accuracy_m + " m", "mono") +
           "</dl>";
+      })
+      .catch((err) => {
+        probeLayer.clearLayers();
+        resEl.classList.remove("is-empty");
+        resEl.innerHTML = "<div class='pr-head'><span class='chip crit'>Error</span></div><p class='pr-reason'>" +
+          "The geofence check did not respond. Tap the map to try again.</p>";
+        console.error("geofence probe failed", err);
       });
   }
 

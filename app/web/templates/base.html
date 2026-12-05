@@ -1,11 +1,11 @@
-{% from "_macros.html" import icon %}<!doctype html>
+{% import "_assets.html" as assets %}{% from "_macros.html" import icon %}<!doctype html>
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}ColdProof{% endblock %}</title>
-  <link rel="stylesheet" href="/static/app.css?v=22">
-  <link rel="stylesheet" href="/static/console.css?v=22">
+  <link rel="stylesheet" href="/static/app.css?v={{ assets.v }}">
+  <link rel="stylesheet" href="/static/console.css?v={{ assets.v }}">
   <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
   {% block head %}{% endblock %}
 </head>
@@ -32,7 +32,7 @@
     </nav>
     <div class="side-foot">
       {% if me %}<form method="post" action="/logout" class="nav-form">
-        <button type="submit" class="side-user" title="Sign out">
+        <button type="submit" class="side-user" title="Sign out" aria-label="Sign out">
           <span class="avatar" aria-hidden="true">{{ me.party[:1]|upper }}</span>
           <span class="who"><b>{{ me.party.title() }}</b><small>Sign out</small></span>
         </button>
@@ -44,7 +44,7 @@
     {% block content %}{% endblock %}
   </main>
 </div>
-<script src="/static/app.js?v=22"></script>
+<script src="/static/app.js?v={{ assets.v }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

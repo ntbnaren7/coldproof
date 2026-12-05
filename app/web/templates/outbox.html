@@ -9,7 +9,7 @@
       <summary>
         <span class="mail-who"><b>{{ m.to_party | capitalize }}</b><small>{{ m.to_email }}</small></span>
         <span class="mail-subject"><b>{{ m.subject }}</b><small>{{ m.body.split('\n')[0] }}</small></span>
-        <time class="mail-time num" datetime="{{ m.at.isoformat() }}">{{ m.at.strftime('%d %b, %H:%M') }}</time>
+        <time class="mail-time num" datetime="{{ m.at.isoformat() }}">{{ m.at.strftime('%d %b %Y, %H:%M') }} UTC</time>
       </summary>
       <pre class="mail">{{ m.body }}</pre>
     </details></li>
