@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_assets.html" as assets %}
 {% block title %}Real cases · ColdProof{% endblock %}
 {% block content %}
 {% set KIND = {'carrier liable': ('good', 'Carrier liable'), 'capped': ('warn', 'Liability limited'),
@@ -13,45 +14,55 @@
   {% endfor %}
 </div>
 
-<div class="card section case-index">
-  <div class="card-head"><div><h2>{{ cases | length }} cases</h2><p>Newest first. Select one to jump to it.</p></div></div>
-  <ol class="ci-list">{% for c in cases %}
-    <li><a href="#{{ c.id }}"><span class="ci-year num">{{ c.year }}</span>
-      <span class="ci-title"><b>{{ c.title }}</b><small>{{ c.court }} · {{ c.mode }}</small></span>
-      <span class="chip {{ KIND[c.outcome_kind][0] }}">{{ KIND[c.outcome_kind][1] }}</span>
-      <span class="ci-go" aria-hidden="true">›</span></a></li>
-  {% endfor %}</ol>
+<div class="case-grid-head"><h2>{{ cases | length }} cases</h2><p>Newest first. Open a case for the full brief and its sources.</p></div>
+<div class="case-grid">
+{% for c in cases %}
+  <article class="card case-tile" id="{{ c.id }}">
+    <button type="button" class="ct-open" data-case="{{ c.id }}" aria-haspopup="dialog" aria-controls="dlg-{{ c.id }}">
+      <span class="ct-top"><span class="ct-when num">{{ c.year }} · {{ c.mode }}</span>
+        <span class="chip {{ KIND[c.outcome_kind][0] }}">{{ KIND[c.outcome_kind][1] }}</span></span>
+      <span class="ct-title">{{ c.title }}</span>
+      <span class="ct-brief">{{ c.what_happened[0] }}</span>
+      <span class="ct-facts">
+        <span><small>Cargo</small><b>{{ c.cargo }}</b></span>
+        <span><small>Money</small><b class="num">{{ c.amount }}</b></span>
+      </span>
+      <span class="ct-foot"><span class="ct-court">{{ c.court }}</span><span class="ct-more">Read case<i aria-hidden="true">›</i></span></span>
+    </button>
+  </article>
+{% endfor %}
 </div>
 
 {% for c in cases %}
-<article class="card section case" id="{{ c.id }}">
-  <div class="card-head case-head">
-    <div>
-      <p class="case-meta">{{ c.court }} · {{ c.date }} · {{ c.mode }}</p>
-      <h2>{{ c.title }}</h2>
-    </div>
-    <span class="chip {{ KIND[c.outcome_kind][0] }}">{{ KIND[c.outcome_kind][1] }}</span>
-  </div>
-  <div class="case-body">
-    <dl class="case-facts">
-      <div><dt>Cargo</dt><dd>{{ c.cargo }}</dd></div>
-      <div><dt>Route</dt><dd>{{ c.route }}</dd></div>
-      <div><dt>Money</dt><dd class="num">{{ c.amount }}</dd></div>
-    </dl>
-    <div class="case-story">
-      <section><h3>What happened</h3>
-        <ul>{% for line in c.what_happened %}<li>{{ line }}</li>{% endfor %}</ul></section>
-      <section><h3>Outcome</h3><p>{{ c.outcome }}</p></section>
-      <section><h3>The lesson</h3><p>{{ c.lesson }}</p></section>
-      <div class="case-fit">
-        <span class="cf-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
-        <div><h3>Where ColdProof fits</h3><p>{{ c.coldproof }}</p></div>
+<dialog class="case-sheet" id="dlg-{{ c.id }}" aria-labelledby="ttl-{{ c.id }}">
+  <div class="cs-inner">
+    <header class="cs-head">
+      <div>
+        <p class="cs-meta">{{ c.court }}</p>
+        <h2 id="ttl-{{ c.id }}">{{ c.title }}</h2>
+        <p class="cs-sub"><span class="num">{{ c.date }} · {{ c.mode }}</span><span class="chip {{ KIND[c.outcome_kind][0] }}">{{ KIND[c.outcome_kind][1] }}</span></p>
       </div>
+      <button type="button" class="cs-close" data-close aria-label="Close"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </header>
+    <div class="cs-body">
+      <div class="cs-facts">
+        <div><small>Cargo</small><p>{{ c.cargo }}</p></div>
+        <div><small>Route</small><p>{{ c.route }}</p></div>
+        <div><small>Money</small><p class="num">{{ c.amount }}</p></div>
+      </div>
+      <section class="cs-sec"><h3>What happened</h3>
+        <ol class="cs-timeline">{% for line in c.what_happened %}<li>{{ line }}</li>{% endfor %}</ol></section>
+      <section class="cs-outcome"><h3>Outcome</h3><p>{{ c.outcome }}</p></section>
+      <section class="cs-sec"><h3>The lesson</h3><p>{{ c.lesson }}</p></section>
+      <div class="case-fit">
+        <h3><span class="cf-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>Where ColdProof fits</h3>
+        <p>{{ c.coldproof }}</p>
+      </div>
+      <section class="cs-sec"><h3>Sources <span class="cs-kind">{{ SRC[c.source_kind] }}</span></h3>
+        <ul class="cs-sources">{% for label, url in c.sources %}<li><a href="{{ url }}" target="_blank" rel="noopener noreferrer"><span>{{ label }}</span><i aria-hidden="true">↗</i></a></li>{% endfor %}</ul></section>
     </div>
   </div>
-  <div class="case-source"><span class="cs-kind">{{ SRC[c.source_kind] }}</span>
-    <span class="cs-links">{% for label, url in c.sources %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }}<span aria-hidden="true"> ↗</span></a>{% endfor %}</span></div>
-</article>
+</dialog>
 {% endfor %}
 
 <div class="card section">
@@ -64,3 +75,4 @@
 <p class="case-note">Facts are as stated by the linked source, read on 5 December 2026. "Law firm summary" and "Trade press" mean the judgment itself was not read; check it before quoting in a legal setting. SDR is the IMF's reserve unit used for carrier liability limits.</p>
 
 {% endblock %}
+{% block scripts %}<script src="/static/cases.js?v={{ assets.v }}" defer></script>{% endblock %}
