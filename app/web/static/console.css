@@ -793,3 +793,23 @@ body.ui-console {
   background: var(--surface-3); border: 0; border-radius: var(--r-ctl);
 }
 .ui-console input[type="file"]::file-selector-button:hover { background: #3a3a3c; }
+
+/* --- geofence: probe fills the column beside the map; safeguards as a tile grid -------------- */
+.ui-console .probe-col { align-content: stretch; }
+.ui-console .probe-card { display: flex; flex-direction: column; }
+.ui-console .probe-card .probe { flex: 1; display: flex; flex-direction: column; gap: 12px; }
+.ui-console .probe-card .probe-result { flex: 1; min-height: 88px; }
+.ui-console .safeguards { list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ui-console .safeguards li { background: var(--surface-2); border-radius: var(--r-ctl);
+  padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 4px; }
+.ui-console .safeguards .sg-n { width: 22px; height: 22px; display: grid; place-items: center;
+  border-radius: var(--r-sm); background: var(--surface-3); color: var(--ink-2);
+  font-size: 11.5px; font-weight: 600; margin-bottom: 6px; }
+.ui-console .safeguards b { font-size: 13.5px; font-weight: 600; color: var(--ink); letter-spacing: -0.01em; }
+.ui-console .safeguards p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.ui-console .safeguards .sg-note .sg-n { color: var(--accent-ink); }
+@media (max-width: 1100px) { .ui-console .safeguards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .ui-console .safeguards { grid-template-columns: 1fr; } }
+.ui-console .grid.probe-col { align-self: stretch; grid-template-rows: 1fr; height: 100%; }
+.ui-console .probe-card .probe-result:has(> .muted:only-child) { display: grid; place-items: center; text-align: center; }
