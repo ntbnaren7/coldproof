@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, state_chip, lane_label, country, result_chip, check_chip %}
+{% from "_macros.html" import icon, state_chip, lane_label, country, result_chip, check_chip, powered_by_stripe %}
 {% block title %}{{ s.id }} · ColdProof{% endblock %}
 {% block content %}
 {#- ---------------------------------------------------------------- derived view state -- #}
@@ -597,6 +597,7 @@
       {% if s.state in ('FINALISED', 'SETTLED') and (my_side in ('exporter', 'importer') or is_admin) and stripe_refs.hosted_invoice_url %}<a href="{{ stripe_refs.hosted_invoice_url }}" target="_blank" rel="noopener">Open</a>{% endif %}
     </div>
     {% endif %}
+    {% if s.payments_enabled %}<div class="cx-money-pbs">{{ powered_by_stripe() }}</div>{% endif %}
   </div>
   <div class="cx-card">
     <div class="cx-card-head"><h2>Trust</h2></div>

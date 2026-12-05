@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% from "_macros.html" import powered_by_stripe %}
 {% block title %}Billing · ColdProof{% endblock %}
 {% block content %}
 {% set st = b.stripe %}
 <div class="page-head"><div><h1>Your ColdProof bill</h1>
-  <p>{{ exp.name }} pays ColdProof per outcome: {{ b.units.shipments_settled | money('usd') }} per settled shipment and {{ b.units.claim_packs_sent | money('usd') }} per claim pack sent. Billed monthly through Stripe.</p></div></div>
+  <p>{{ exp.name }} pays ColdProof per outcome: {{ b.units.shipments_settled | money('usd') }} per settled shipment and {{ b.units.claim_packs_sent | money('usd') }} per claim pack sent. Billed monthly through Stripe.</p></div>
+  {{ powered_by_stripe() }}</div>
 
 <div class="grid g-4">
   <div class="card stat"><div class="label">This period</div>

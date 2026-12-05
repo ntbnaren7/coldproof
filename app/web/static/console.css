@@ -968,3 +968,19 @@ html.sheet-open { overflow: hidden; }
 .ui-console .case-fit h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; color: var(--accent-ink); }
 .ui-console .case-fit .cf-icon { width: 22px; height: 22px; }
 .ui-console .case-fit p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--ink); }
+
+/* --- Powered by Stripe badge ---------------------------------------------------------------- */
+.pbs { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 6px; border-radius: var(--r-ctl);
+  background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); color: var(--ink-2);
+  font-size: 11.5px; white-space: nowrap; cursor: default; user-select: none; }
+.ui-console .pbs-side { align-self: flex-start; margin-left: 4px; }
+.ui-console .signin-pbs, .ui-console .cx-money-pbs, .ev-pbs { display: flex; justify-content: center; }
+.ui-console .signin-pbs { margin-top: 14px; }
+.ui-console .cx-money-pbs { padding: 12px 20px 16px; border-top: 1px solid var(--hair); }
+.ev-pbs { margin-top: 8px; }
+.ui-console .page-head .pbs { align-self: flex-start; margin-top: 6px; }
+@media (max-width: 720px) { .ui-console .pbs-side { display: none; } }
+
+.pbs { gap: 3px; padding: 5px 10px; }
+.pbs-text { line-height: 1; }
+.pbs-wordmark { display: block; height: 14px; width: auto; margin-top: 1px; }

@@ -18,7 +18,12 @@
       if (t) t.focus({ preventScroll: true });
     });
   });
-  const fromHash = () => { if (location.hash.length > 1) open(decodeURIComponent(location.hash.slice(1)), false); };
+  const fromHash = () => {
+    if (location.hash.length < 2) return;
+    let id;
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }   // malformed hash, e.g. #%E0
+    open(id, false);
+  };
   window.addEventListener("hashchange", fromHash);
   fromHash();
 })();
