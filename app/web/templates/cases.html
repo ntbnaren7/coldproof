@@ -9,8 +9,18 @@
 
 <div class="cases-patterns">
   {% for title, text in patterns %}
-  <div class="card cases-pattern"><h2>{{ title }}</h2><p>{{ text }}</p></div>
+  <div class="card cases-pattern"><span class="cp-n num">{{ loop.index }}</span><h2>{{ title }}</h2><p>{{ text }}</p></div>
   {% endfor %}
+</div>
+
+<div class="card section case-index">
+  <div class="card-head"><div><h2>{{ cases | length }} cases</h2><p>Newest first. Select one to jump to it.</p></div></div>
+  <ol class="ci-list">{% for c in cases %}
+    <li><a href="#{{ c.id }}"><span class="ci-year num">{{ c.year }}</span>
+      <span class="ci-title"><b>{{ c.title }}</b><small>{{ c.court }} · {{ c.mode }}</small></span>
+      <span class="chip {{ KIND[c.outcome_kind][0] }}">{{ KIND[c.outcome_kind][1] }}</span>
+      <span class="ci-go" aria-hidden="true">›</span></a></li>
+  {% endfor %}</ol>
 </div>
 
 {% for c in cases %}
@@ -24,34 +34,33 @@
   </div>
   <div class="case-body">
     <dl class="case-facts">
-      <dt>Cargo</dt><dd>{{ c.cargo }}</dd>
-      <dt>Route</dt><dd>{{ c.route }}</dd>
-      <dt>Money</dt><dd class="num">{{ c.amount }}</dd>
+      <div><dt>Cargo</dt><dd>{{ c.cargo }}</dd></div>
+      <div><dt>Route</dt><dd>{{ c.route }}</dd></div>
+      <div><dt>Money</dt><dd class="num">{{ c.amount }}</dd></div>
     </dl>
     <div class="case-story">
-      <h3>What happened</h3>
-      <ul>{% for line in c.what_happened %}<li>{{ line }}</li>{% endfor %}</ul>
-      <h3>Outcome</h3>
-      <p>{{ c.outcome }}</p>
-      <h3>The lesson</h3>
-      <p>{{ c.lesson }}</p>
+      <section><h3>What happened</h3>
+        <ul>{% for line in c.what_happened %}<li>{{ line }}</li>{% endfor %}</ul></section>
+      <section><h3>Outcome</h3><p>{{ c.outcome }}</p></section>
+      <section><h3>The lesson</h3><p>{{ c.lesson }}</p></section>
+      <div class="case-fit">
+        <span class="cf-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+        <div><h3>Where ColdProof fits</h3><p>{{ c.coldproof }}</p></div>
+      </div>
     </div>
-    <div class="case-fit">
-      <h3>Where ColdProof fits</h3>
-      <p>{{ c.coldproof }}</p>
-    </div>
-    <p class="case-source"><span class="chip">{{ SRC[c.source_kind] }}</span>
-      {% for label, url in c.sources %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
   </div>
+  <div class="case-source"><span class="cs-kind">{{ SRC[c.source_kind] }}</span>
+    <span class="cs-links">{% for label, url in c.sources %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }}<span aria-hidden="true"> ↗</span></a>{% endfor %}</span></div>
 </article>
 {% endfor %}
 
 <div class="card section">
   <div class="card-head"><div><h2>Older precedents these cases rely on</h2></div></div>
-  <div class="case-body">
-    {% for p in precedents %}<div class="case-story"><h3>{{ p.title }}</h3><p>{{ p.text }}</p></div>{% endfor %}
+  <div class="card-body precedents">
+    {% for p in precedents %}<div class="pr-tile"><h3>{{ p.title }}</h3><p>{{ p.text }}</p></div>{% endfor %}
   </div>
 </div>
 
-<p class="muted case-note">Facts are as stated by the linked source, read on 5 December 2026. "Law firm summary" and "Trade press" mean the judgment itself was not read; check it before quoting in a legal setting. SDR is the IMF's reserve unit used for carrier liability limits.</p>
+<p class="case-note">Facts are as stated by the linked source, read on 5 December 2026. "Law firm summary" and "Trade press" mean the judgment itself was not read; check it before quoting in a legal setting. SDR is the IMF's reserve unit used for carrier liability limits.</p>
+
 {% endblock %}
