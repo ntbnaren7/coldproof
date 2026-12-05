@@ -35,7 +35,12 @@
       {% if not me %}<a href="/login" {% if active == 'login' %}aria-current="page"{% endif %}>{{ icon('user') }}<span>Sign in</span></a>{% endif %}
     </nav>
     <div class="side-foot">
-      {% if me %}<form method="post" action="/logout" class="nav-form">
+      {% if demo_mode() %}<form method="post" action="/demo/as" class="demo-switch" aria-label="View as">
+        <input type="hidden" name="next" value="{{ request.url.path }}">
+        <span class="ds-label">View as</span>
+        <div class="ds-buttons">{% for p in ['exporter', 'importer', 'forwarder', 'admin'] %}<button type="submit" name="party" value="{{ p }}"{% if me and me.party == p %} aria-current="true" class="on"{% endif %}>{{ p.title() }}</button>{% endfor %}</div>
+      </form>{% endif %}
+      {% if me and not demo_mode() %}<form method="post" action="/logout" class="nav-form">
         <button type="submit" class="side-user" title="Sign out" aria-label="Sign out">
           <span class="avatar" aria-hidden="true">{{ me.party[:1]|upper }}</span>
           <span class="who"><b>{{ me.party.title() }}</b><small>Sign out</small></span>

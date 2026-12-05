@@ -7,7 +7,6 @@ printed; the AI key is checked for shape only, so it costs nothing).
 
 import os
 import sys
-import urllib.request
 from collections.abc import Callable
 
 Result = tuple[str, str]           # (PASS | WARN | FAIL, message)
@@ -41,9 +40,9 @@ def _tunnel(conn) -> Result:
     if not url.startswith("https://"):
         return ("FAIL", f"APP_BASE_URL must be the https tunnel URL (now {url or 'unset'}): "
                 "Stripe redirects, phone scans and the invoice evidence link use it")
-    try:
-        with urllib.request.urlopen(url.rstrip("/") + "/healthz", timeout=10) as r:
-            ok = r.status == 200
+    try:                       # httpx: Cloudflare's bot check rejects urllib's client (error 1010)
+        import httpx
+        ok = httpx.get(url.rstrip("/") + "/healthz", timeout=10).status_code == 200
     except Exception as e:
         return ("FAIL", f"tunnel not reachable at {url} ({type(e).__name__}); restart "
                 "cloudflared and update APP_BASE_URL")

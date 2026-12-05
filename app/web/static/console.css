@@ -984,3 +984,17 @@ html.sheet-open { overflow: hidden; }
 .pbs { gap: 3px; padding: 5px 10px; }
 .pbs-text { line-height: 1; }
 .pbs-wordmark { display: block; height: 14px; width: auto; margin-top: 1px; }
+
+/* --- demo: view-as switch in the sidebar ------------------------------------------------------ */
+.ui-console .demo-switch { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; }
+.ui-console .demo-switch .ds-label { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.ui-console .demo-switch .ds-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.ui-console .demo-switch button { font: inherit; font-size: 12.5px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--hair); background: transparent; color: var(--ink-2); cursor: pointer; }
+.ui-console .demo-switch button.on { background: #f5f5f7; color: #000; border-color: #f5f5f7; font-weight: 600; }
+.ui-console .demo-switch button:focus-visible { outline: 2px solid #f5f5f7; outline-offset: 1px; }
+@media (max-width: 720px) {
+  .ui-console .demo-switch { padding: 0; flex-direction: row; align-items: center; }
+  .ui-console .demo-switch .ds-label { display: none; }
+  .ui-console .demo-switch .ds-buttons { grid-template-columns: repeat(4, auto); }
+  .ui-console .demo-switch button { padding: 5px 7px; font-size: 12px; }
+}

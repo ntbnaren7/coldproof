@@ -9,6 +9,13 @@
       <h1>Sign in</h1>
       <p>Each scan is bound to a party: exporter (dispatch), forwarder (handover), importer (collection, delivery).</p>
     </div>
+    {% if demo_mode() %}
+    <form method="post" action="/demo/as" class="stack">
+      <input type="hidden" name="next" value="{{ next if next != '/scan' else '/' }}">
+      <p>Demo: pick a role. No password needed; switch any time from the sidebar.</p>
+      {% for p, what in [('exporter', 'Kochi seafood exporter'), ('importer', 'Dubai importer'), ('forwarder', 'Freight forwarder'), ('admin', 'ColdProof admin')] %}<button class="btn{% if loop.first %} primary{% endif %}" type="submit" name="party" value="{{ p }}">Continue as {{ p.title() }} <small class="muted">· {{ what }}</small></button>{% endfor %}
+    </form>
+    {% else %}
     <form method="post" action="/login" class="stack">
       <input type="hidden" name="next" value="{{ next }}">
       {% if error %}<div class="flash crit" role="alert">{{ error }}</div>{% endif %}
@@ -17,6 +24,7 @@
       <button class="btn primary" type="submit">Sign in</button>
     </form>
     <p class="signin-foot">Demo accounts: exporter@, forwarder@, importer@, admin@demo.coldproof.test</p>
+    {% endif %}
     <div class="signin-pbs">{{ powered_by_stripe() }}</div>
   </div>
 </div>

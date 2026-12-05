@@ -28,6 +28,27 @@ def _safe_next(nxt: str | None) -> str:
 
 # --- sign-in -------------------------------------------------------------------------------
 
+DEMO_PARTIES = ("exporter", "importer", "forwarder", "admin")
+
+
+@router.post("/demo/as")
+def demo_as(request: Request, party: str = Form(..., max_length=20), next: str = Form("/"),
+            conn=Depends(get_conn)):
+    """DEMO_MODE only: switch between the four demo accounts without a password."""
+    if not settings.demo_mode or party not in DEMO_PARTIES:
+        raise HTTPException(404)
+    u = conn.execute("SELECT * FROM users WHERE party = %s ORDER BY id LIMIT 1",
+                     (party,)).fetchone()
+    if u is None:
+        raise HTTPException(404)
+    nxt = _safe_next(next or "/")
+    if nxt.startswith("/login"):
+        nxt = "/"
+    r = RedirectResponse(nxt, status_code=303)
+    r.set_cookie(auth.COOKIE, auth.make_session(u["id"]), **auth.cookie_kwargs(request))
+    return r
+
+
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, next: str | None = None):
     return render(request, "login.html", active="login", next=_safe_next(next), error=None)
