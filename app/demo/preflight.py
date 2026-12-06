@@ -37,16 +37,19 @@ def _demo_mode(conn) -> Result:
 
 def _tunnel(conn) -> Result:
     url = os.environ.get("APP_BASE_URL", "")
+    if url.startswith(("http://localhost", "http://127.0.0.1")):
+        return ("WARN", f"APP_BASE_URL is local ({url}): everything works on this machine; phone "
+                "scans and links opened on other devices need a public https address")
     if not url.startswith("https://"):
-        return ("FAIL", f"APP_BASE_URL must be the https tunnel URL (now {url or 'unset'}): "
-                "Stripe redirects, phone scans and the invoice evidence link use it")
-    try:                       # httpx: Cloudflare's bot check rejects urllib's client (error 1010)
+        return ("FAIL", f"APP_BASE_URL must be http://localhost:8000 or a public https address "
+                f"(now {url or 'unset'}): Stripe redirects and the invoice evidence link use it")
+    try:                       # httpx: some proxies' bot checks reject urllib's client
         import httpx
         ok = httpx.get(url.rstrip("/") + "/healthz", timeout=10).status_code == 200
     except Exception as e:
-        return ("FAIL", f"tunnel not reachable at {url} ({type(e).__name__}); restart "
-                "cloudflared and update APP_BASE_URL")
-    return ("PASS", f"tunnel reachable: {url}") if ok else ("FAIL", f"{url}/healthz not 200")
+        return ("FAIL", f"public address not reachable at {url} ({type(e).__name__}); "
+                "check it or set APP_BASE_URL=http://localhost:8000")
+    return ("PASS", f"public address reachable: {url}") if ok else ("FAIL", f"{url}/healthz not 200")
 
 
 def _exporter_stripe(conn) -> Result:
@@ -157,7 +160,7 @@ def _run(conn) -> Result:
 
 
 CHECKS: list[tuple[str, Callable]] = [
-    ("Database", _db), ("Ledger", _ledger), ("Demo mode", _demo_mode), ("Tunnel", _tunnel),
+    ("Database", _db), ("Ledger", _ledger), ("Demo mode", _demo_mode), ("Address", _tunnel),
     ("Stripe (exporter)", _exporter_stripe), ("Stripe (ColdProof billing)", _platform),
     ("Webhooks", _webhooks), ("AI", _ai), ("Accounts", _users), ("Demo run", _run),
 ]

@@ -278,7 +278,7 @@ coldproof/
 
 ```
 DATABASE_URL=postgresql://...
-APP_BASE_URL=https://<tunnel>.trycloudflare.com
+APP_BASE_URL=http://localhost:8000
 SECRET_KEY=...                         # session signing
 FERNET_KEY=...                         # encrypt exporter restricted keys at rest
 

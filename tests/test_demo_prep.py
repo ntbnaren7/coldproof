@@ -199,6 +199,6 @@ def test_preflight_never_crashes_and_reports_every_check(conn, monkeypatch):
     res = preflight.run(conn)
     assert [r[0] for r in res] == [c[0] for c in preflight.CHECKS]
     by = {r[0]: r for r in res}
-    assert by["Tunnel"][1] == "FAIL" and by["AI"][1] == "WARN"
+    assert by["Address"][1] == "WARN" and by["AI"][1] == "WARN"
     assert by["Database"][1] == "PASS" and by["Ledger"][1] == "PASS"
     assert all(r[1] in ("PASS", "WARN", "FAIL") for r in res)

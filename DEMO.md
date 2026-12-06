@@ -5,11 +5,10 @@ Follows HANDOFF section 19. Everything runs in Stripe **test mode**; replays are
 
 ## Before the room (about 20 minutes, the day before if possible)
 
-1. Start the four processes (each in its own terminal):
+1. Start the three processes (each in its own terminal):
    ```
    docker compose up -d                                   # Postgres
    uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-   cloudflared tunnel --no-autoupdate --url http://localhost:8000
    stripe listen --api-key "$PLATFORM_STRIPE_SECRET_KEY" \
      --forward-to localhost:8000/webhooks/stripe/exporter --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.expired,quote.finalized,quote.accepted,invoice.finalized,invoice.sent,invoice.paid,invoice.payment_failed,credit_note.created,charge.refunded
    ```
@@ -17,7 +16,8 @@ Follows HANDOFF section 19. Everything runs in Stripe **test mode**; replays are
    (checked: both see the same quotes), so `stripe listen` with the platform key receives the
    deposit and invoice events. If you ever split them, use the exporter sandbox's key here,
    and the `whsec_…` it prints must equal `EXPORTER_STRIPE_WEBHOOK_SECRET`.
-   Put the new tunnel URL in `.env` as `APP_BASE_URL`, then restart uvicorn.
+   `APP_BASE_URL` is `http://localhost:8000`. To scan from phones on another network, put the
+   app behind a public https address of your own, set `APP_BASE_URL` to it and restart uvicorn.
 2. Stage a fresh run (archives the previous one; nothing is deleted):
    ```
    uv run python -m app.demo.stage            # prints shp_runN_a, _a_backup, _b, _tamper, _forged
@@ -37,8 +37,8 @@ Follows HANDOFF section 19. Everything runs in Stripe **test mode**; replays are
    - A terminal in `~/Downloads` for the offline checker
 
 Accounts: `exporter@demo.coldproof.test`, `importer@demo.coldproof.test`,
-`forwarder@demo.coldproof.test`, `admin@demo.coldproof.test`, password `DEMO_USER_PASSWORD`
-from `.env`. The portal itself also asks for `DASHBOARD_PASSWORD` (any user name).
+`forwarder@demo.coldproof.test`, `admin@demo.coldproof.test`. With `DEMO_MODE=true` there are no
+passwords: pick a user on the sign-in page and switch with **View as** in the sidebar.
 
 ## The five minutes
 
@@ -62,7 +62,7 @@ from `.env`. The portal itself also asks for `DASHBOARD_PASSWORD` (any user name
 |---|---|
 | Deposit paid but shipment still *Accepted* | `stripe listen` not running or wrong secret; restart it, then Stripe dashboard → Events → resend `checkout.session.completed`. |
 | Replay refused "deposit must be paid" | Use the shipment you pre-paid (`_a_backup`, `_b`, …). |
-| Phone / redirect links broken | Tunnel URL changed: update `APP_BASE_URL`, restart uvicorn, rerun preflight. |
+| Phone / redirect links broken | `APP_BASE_URL` doesn't match the address in use: fix it, restart uvicorn, rerun preflight. |
 | Preflight WARN: `_a` already used | A rehearsal used it. Stage a fresh run, or start the demo at step 3 on `_a_backup`. |
 | AI card says unavailable | Expected without `ANTHROPIC_API_KEY`; use `_a_backup` and say the drafter is shown in the eval results. |
 | "Start a new trade live" | Shipments → **New shipment** (exporter or admin): pick COK → DXB, enter the goods value, **Start shipment**. It opens as a draft on the approved places; continue as step 1. The "Not ready yet" table answers "can I add any route?": a lane needs its packhouse, both cargo terminals and the cold store approved first. A new draft still needs a deposit paid before replays. |
